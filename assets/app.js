@@ -164,7 +164,7 @@ function prodCard(p){
   const out = stock<=0;
   const stk = out ? '<span class="pill bad">Agotado</span>' : (stock<=5 ? `<span class="pill warn">Quedan ${qtyf(stock)}</span>` : '<span class="pill good">Disponible</span>');
   return `<div class="p"><div class="icow"><div class="ico ${p.photo?'ph':''}" ${p.photo?'':'aria-hidden="true"'}>${p.photo?`<img src="${esc(p.photo)}" alt="${esc(p.name)}" loading="lazy">`:icon(p.category)}</div>${onOffer(p)?'<span class="tag">OFERTA</span>':''}</div>
-    <div class="nm">${esc(p.name)}</div><div class="cat">${esc(p.category||'')}${p.unit?' · por '+esc(p.unit):''}</div>
+    <div class="nm">${esc(p.name)}</div><div class="cat">${esc(p.category||'')}</div>
     ${p.desc?`<div class="small muted">${esc(p.desc)}</div>`:''}
     <div class="pr num">${money(unitPrice(p))}${onOffer(p)?`<s>${money(p.price)}</s>`:''}</div>
     <div>${stk}</div>
@@ -184,7 +184,7 @@ function pkgCard(k){
 }
 function cartLines(){
   const L=[]; let total=0;
-  for (const [id,q] of Object.entries(S.cart.items)){ const p=S.products[id]; if(!p) continue; const sub=unitPrice(p)*q; total+=sub; L.push({name:p.name+(p.unit?` (${p.unit})`:''),q,sub,id,kind:'i'}); }
+  for (const [id,q] of Object.entries(S.cart.items)){ const p=S.products[id]; if(!p) continue; const sub=unitPrice(p)*q; total+=sub; L.push({name:p.name,q,sub,id,kind:'i'}); }
   for (const [id,q] of Object.entries(S.cart.pkgs)){ const k=S.packages[id]; if(!k) continue; const sub=num(k.price)*q; total+=sub; L.push({name:'Paquete: '+k.name,q,sub,id,kind:'p'}); }
   return {L,total};
 }
@@ -360,15 +360,15 @@ function tabInventario(){
   const low=all.filter(p=>num(p.stock)<=minOf(p.id)).length;
   return `<div class="stack">
   <div class="row"><h2 class="grow">Inventario</h2><button class="btn" data-act="pedit" data-id="">+ Nuevo producto</button></div>
-  <div class="kpis">${kpi('Productos',all.length)}${kpi('Valor del inventario (costo)',money(invCost),'accent')}${kpi('Valor a precio de venta',money(invSale),'good')}${kpi('Por surtir',low,low?'warn':'',low?'stock en el mínimo o menos':'todo en orden')}</div>
+  <div class="kpis">${kpi('Productos',all.length)}${kpi('Valor del inventario (costo)',money(invCost),'accent')}${kpi('Valor a precio cliente',money(invSale),'good')}${kpi('Por surtir',low,low?'warn':'',low?'stock en el mínimo o menos':'todo en orden')}</div>
   <div class="row"><input type="search" id="iq" data-bind="iq" data-live="1" placeholder="Buscar por nombre, categoría o proveedor" value="${esc(fv('iq'))}" style="flex:1;min-width:200px" aria-label="Buscar">
     <select id="icat" data-bind="icat" data-redraw="1" style="width:auto" aria-label="Categoría"><option>Todas</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
   ${!all.length?`<div class="card empty">Todavía no tienes productos.<br><br><button class="btn" data-act="pedit" data-id="">Agregar el primero</button> <button class="btn sec" data-act="seed">Cargar productos de ejemplo</button></div>`:
-  `<div class="tw"><table><thead><tr><th>Producto</th><th>Proveedor</th><th class="r">Stock</th><th class="r">Costo</th><th class="r">Precio</th><th class="r">Margen</th><th></th></tr></thead><tbody>
+  `<div class="tw"><table><thead><tr><th>Producto</th><th>Proveedor</th><th class="r">Stock</th><th class="r">Costo proveedor</th><th class="r">Precio cliente</th><th class="r">Margen</th><th></th></tr></thead><tbody>
   ${list.map(p=>{const c=cost(p.id),s=num(p.stock),m=minOf(p.id),lowp=s<=m;return `<tr>
     <td><div class="row" style="flex-wrap:nowrap;gap:10px"><div class="thumb sm">${p.photo?`<img src="${esc(p.photo)}" alt="" loading="lazy">`:''}</div><div><b>${esc(p.name)}</b><div class="small muted">${esc(p.category||'')}${p.active===false?' · oculto en catálogo':''}${onOffer(p)?' · <span class="pill good">oferta '+money(p.offer)+'</span>':''}</div></div></div></td>
     <td>${esc(supOf(p.id))||'<span class="muted">—</span>'}</td>
-    <td class="r num ${s<=0?'bad-t':''}">${qtyf(s)} ${esc(p.unit||'')}${lowp?` <span class="pill ${s<=0?'bad':'warn'}">${s<=0?'agotado':'bajo'}</span>`:''}</td>
+    <td class="r num ${s<=0?'bad-t':''}">${qtyf(s)}${lowp?` <span class="pill ${s<=0?'bad':'warn'}">${s<=0?'agotado':'bajo'}</span>`:''}</td>
     <td class="r num">${money(c)}</td><td class="r num">${money(p.price)}</td>
     <td class="r num ${marginPct(num(p.price),c)<15?'bad-t':''}">${marginPct(num(p.price),c)}%</td>
     <td class="r" style="white-space:nowrap"><button class="btn sec sm" data-act="entry" data-id="${esc(p.id)}">+ Entrada</button> <button class="btn sec sm" data-act="pedit" data-id="${esc(p.id)}">Editar</button></td></tr>`;}).join('')}
@@ -395,11 +395,10 @@ function productModal(id){
     <label class="f full">Nombre<input type="text" id="f_name" value="${esc(p?.name||'')}"></label>
     <label class="f">Categoría<input type="text" id="f_cat" list="dl_cat" value="${esc(p?.category||'')}"></label>
     <label class="f">Proveedor<input type="text" id="f_sup" list="dl_sup" value="${esc(c.supplier||'')}"></label>
-    <label class="f">Unidad<input type="text" id="f_unit" value="${esc(p?.unit||'pza')}" placeholder="pza, m, kg, caja"></label>
     <label class="f">Stock actual<input type="number" step="any" id="f_stock" value="${esc(p?num(p.stock):0)}"></label>
     <label class="f">Stock mínimo (avisar al llegar)<input type="number" step="any" id="f_min" value="${esc(num(c.min))}"></label>
-    <label class="f">Costo de compra<input type="number" step="any" min="0" id="f_cost" value="${esc(num(c.cost))}"></label>
-    <label class="f">Precio de venta<input type="number" step="any" min="0" id="f_price" value="${esc(p?num(p.price):0)}"></label>
+    <label class="f">Costo proveedor<input type="number" step="any" min="0" id="f_cost" value="${esc(num(c.cost))}"></label>
+    <label class="f">Precio cliente<input type="number" step="any" min="0" id="f_price" value="${esc(p?num(p.price):0)}"></label>
     <label class="f">Precio de oferta (opcional)<input type="number" step="any" min="0" id="f_offer" value="${esc(p&&num(p.offer)?num(p.offer):'')}"></label>
     <label class="f full">Descripción para el catálogo (opcional)<input type="text" id="f_desc" value="${esc(p?.desc||'')}"></label>
     <label class="f full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="f_active" ${p&&p.active===false?'':'checked'} style="width:auto"> Mostrar en el catálogo web</label>
@@ -410,7 +409,7 @@ async function saveProduct(id){
   const g=i=>$('#'+i).value.trim();
   const name=g('f_name'); if(!name) return toast('Falta el nombre del producto');
   const pid=id||S.db.collection('products').doc().id;
-  const pub={name,category:g('f_cat')||'General',unit:g('f_unit')||'pza',price:num(g('f_price')),offer:num(g('f_offer')),stock:num(g('f_stock')),desc:g('f_desc'),active:$('#f_active').checked};
+  const pub={name,category:g('f_cat')||'General',price:num(g('f_price')),offer:num(g('f_offer')),stock:num(g('f_stock')),desc:g('f_desc'),active:$('#f_active').checked};
   const priv={cost:num(g('f_cost')),supplier:g('f_sup'),min:num(g('f_min'))};
   const old = id ? S.products[id] : null;
   pub.photo = old && old.photo ? old.photo : '';
@@ -426,7 +425,7 @@ async function saveProduct(id){
 }
 function entryModal(id){
   const p=S.products[id]; if(!p) return;
-  openModal('Entrada de mercancía', `<p><b>${esc(p.name)}</b><br><span class="muted">Stock actual: ${qtyf(num(p.stock))} ${esc(p.unit||'')}</span></p>
+  openModal('Entrada de mercancía', `<p><b>${esc(p.name)}</b><br><span class="muted">Stock actual: ${qtyf(num(p.stock))}</span></p>
   <div class="form"><label class="f">Cantidad que llegó<input type="number" step="any" min="0" id="e_q" value=""></label>
   <label class="f">Nuevo costo (opcional)<input type="number" step="any" min="0" id="e_c" value="" placeholder="${esc(cost(id))}"></label></div>
   <div class="row" style="justify-content:flex-end"><button class="btn sec" data-act="mclose">Cancelar</button><button class="btn" data-act="entrysave" data-id="${esc(id)}">Sumar al stock</button></div>`);
@@ -467,7 +466,7 @@ async function seed(){
   await safe(async()=>{
     for(const r of SEED){
       const id=S.db.collection('products').doc().id;
-      const pub={name:r[0],category:r[1],unit:r[2],price:r[4],offer:0,stock:r[5],desc:'',active:true};
+      const pub={name:r[0],category:r[1],price:r[4],offer:0,stock:r[5],desc:'',active:true};
       await S.db.doc('products/'+id).set(pub); await S.db.doc(PRIV+'/costs/'+id).set({cost:r[3],min:r[6],supplier:r[7]});
       S.products[id]={id,...pub}; S.costs[id]={id,cost:r[3],min:r[6],supplier:r[7]};
     }
@@ -492,19 +491,19 @@ function orderLines(){
       const target=Math.max(m*2, Math.ceil((avg[p.id]||0)*14), 1);
       const sug=Math.max(1,Math.ceil(target-s));
       const sel=S.orderSel[p.id]||(S.orderSel[p.id]={on:true,qty:sug});
-      L.push({key:'a'+p.id,pid:p.id,name:p.name,unit:p.unit||'',supplier:supOf(p.id)||'Sin proveedor',qty:sel.qty,on:sel.on,cost:cost(p.id),auto:true,stock:s});
+      L.push({key:'a'+p.id,pid:p.id,name:p.name,supplier:supOf(p.id)||'Sin proveedor',qty:sel.qty,on:sel.on,cost:cost(p.id),auto:true,stock:s});
     }
   });
   Object.values(S.extras).forEach(x=>{
     const p=x.pid?S.products[x.pid]:null;
-    L.push({key:'x'+x.id,id:x.id,pid:x.pid||'',name:x.name,unit:p?.unit||x.unit||'',supplier:x.supplier||(x.pid?supOf(x.pid):'')||'Sin proveedor',qty:num(x.qty),on:true,cost:x.pid?cost(x.pid):num(x.cost),auto:false});
+    L.push({key:'x'+x.id,id:x.id,pid:x.pid||'',name:x.name,supplier:x.supplier||(x.pid?supOf(x.pid):'')||'Sin proveedor',qty:num(x.qty),on:true,cost:x.pid?cost(x.pid):num(x.cost),auto:false});
   });
   return L;
 }
 function orderText(sup,lines){
   const d=new Date().toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'});
   let t=`Pedido ${sup&&sup!=='Sin proveedor'?'para '+sup:''} – ${d}\n`;
-  lines.forEach(l=>{ t+=`• ${qtyf(l.qty)} ${l.unit} ${l.name}\n`; });
+  lines.forEach(l=>{ t+=`• ${qtyf(l.qty)} ${l.name}\n`; });
   t+=`\nGracias.`; return t;
 }
 function tabPedido(){
@@ -526,7 +525,7 @@ function tabPedido(){
       <div class="tw" style="border:0;border-radius:0"><table style="min-width:480px"><tbody>${g.map(l=>`<tr>
       <td style="width:34px">${l.auto?`<input type="checkbox" data-ord="on" data-id="${esc(l.pid)}" ${l.on?'checked':''} aria-label="Incluir ${esc(l.name)}">`:''}</td>
       <td>${esc(l.name)}<div class="small muted">${l.auto?`Stock ${qtyf(l.stock)} · bajo mínimo`:'Agregado a mano'}</div></td>
-      <td class="r" style="width:150px">${l.auto?`<input type="number" step="any" min="0" id="oq_${esc(l.pid)}" data-ord="qty" data-id="${esc(l.pid)}" value="${esc(l.qty)}" style="width:80px;text-align:right">`:`<span class="num">${qtyf(l.qty)}</span>`} ${esc(l.unit)}</td>
+      <td class="r" style="width:150px">${l.auto?`<input type="number" step="any" min="0" id="oq_${esc(l.pid)}" data-ord="qty" data-id="${esc(l.pid)}" value="${esc(l.qty)}" style="width:80px;text-align:right">`:`<span class="num">${qtyf(l.qty)}</span>`}</td>
       <td class="r num muted" style="width:100px">${money(l.qty*l.cost)}</td>
       <td class="r" style="width:50px">${l.auto?'':`<button class="btn sec sm" data-act="extradel" data-id="${esc(l.id)}" aria-label="Quitar">✕</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;}).join('')}
   </div>`;
@@ -544,7 +543,7 @@ async function saveExtra(){
   const qty=num($('#x_qty').value)||1, sup=$('#x_sup').value.trim();
   const p=prods().find(p=>norm(p.name)===norm(name));
   const id=rid();
-  const x={name:p?p.name:name,qty,supplier:sup||(p?supOf(p.id):''),pid:p?p.id:'',unit:p?p.unit:''};
+  const x={name:p?p.name:name,qty,supplier:sup||(p?supOf(p.id):''),pid:p?p.id:''};
   await safe(async()=>{ await S.db.doc(PRIV+'/extras/'+id).set(x); S.extras[id]={id,...x}; closeModal(); render(); });
 }
 function supModal(){
@@ -602,7 +601,7 @@ function tabAnalisis(){
   <div class="card"><h3>Qué te conviene hacer</h3><ul class="rec">${recs.map(r=>`<li>${r}</li>`).join('')||'<li>Sigue registrando ventas para obtener recomendaciones.</li>'}</ul></div>
   <div class="card"><h3>Ventas por día</h3>${dayChart(byDay,P)}</div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
-    <div class="card"><h3>Más vendidos (piezas)</h3>${simpleTable(topUnits.map(r=>[esc(r.name),qtyf(r.units),money(r.rev)]),['Producto','Piezas','Vendido'])}</div>
+    <div class="card"><h3>Más vendidos (cantidad)</h3>${simpleTable(topUnits.map(r=>[esc(r.name),qtyf(r.units),money(r.rev)]),['Producto','Cantidad','Vendido'])}</div>
     <div class="card"><h3>Los que más ganancia dejan</h3>${simpleTable(topProfit.map(r=>[esc(r.name),money(r.rev-r.cost),Math.round(r.rev?(r.rev-r.cost)/r.rev*100:0)+'%']),['Producto','Ganancia','Margen'])}</div>
   </div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">

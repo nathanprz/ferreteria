@@ -87,11 +87,11 @@ function buildCatalogPdf(data, lib){
   if (offers.length) {
     const sy = needTitle('Ofertas', ORANGE);
     doc.autoTable({ ...commonTable, startY: sy, margin: { ...commonTable.margin, top: 56 },
-      head: [['','Producto','Unidad','Precio normal','Oferta']],
-      body: offers.map(p => [photoCell(p), pdfTxt(p.name), pdfTxt(p.unit||'pza'), pdfMoney(p.price), pdfMoney(p.offer)]),
+      head: [['','Producto','Precio normal','Oferta']],
+      body: offers.map(p => [photoCell(p), pdfTxt(p.name), pdfMoney(p.price), pdfMoney(p.offer)]),
       didDrawCell: drawPhoto(offers),
       headStyles: { fillColor: ORANGE, textColor: 255 },
-      columnStyles: { 0:{cellWidth:56}, 2:{halign:'center'}, 3:{halign:'right', textColor: MUTED}, 4:{halign:'right', fontStyle:'bold', textColor: ORANGE} } });
+      columnStyles: { 0:{cellWidth:56}, 2:{halign:'right', textColor: MUTED}, 3:{halign:'right', fontStyle:'bold', textColor: ORANGE} } });
   }
   if (pkgs.length) {
     const sy = needTitle('Paquetes completos', STEEL);
@@ -104,11 +104,11 @@ function buildCatalogPdf(data, lib){
   catNames.forEach(c => {
     const sy = needTitle(c, STEEL);
     doc.autoTable({ ...commonTable, startY: sy,
-      head: [['','Producto','Unidad','Precio']],
-      body: byCat[c].map(p => [photoCell(p), pdfTxt(p.name) + (p.desc ? '\n' + pdfTxt(p.desc) : ''), pdfTxt(p.unit||'pza'), onOffer(p) ? pdfMoney(p.offer) + '  (oferta)' : pdfMoney(p.price)]),
+      head: [['','Producto','Precio']],
+      body: byCat[c].map(p => [photoCell(p), pdfTxt(p.name) + (p.desc ? '\n' + pdfTxt(p.desc) : ''), onOffer(p) ? pdfMoney(p.offer) + '  (oferta)' : pdfMoney(p.price)]),
       didDrawCell: drawPhoto(byCat[c]),
       headStyles: { fillColor: STEEL, textColor: 255 },
-      columnStyles: { 0:{cellWidth:56}, 2:{halign:'center', cellWidth:70}, 3:{halign:'right', fontStyle:'bold', cellWidth:110} } });
+      columnStyles: { 0:{cellWidth:56}, 2:{halign:'right', fontStyle:'bold', cellWidth:120} } });
   });
 
   /* encabezado y pie en todas las páginas menos la portada */
