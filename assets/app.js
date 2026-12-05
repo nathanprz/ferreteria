@@ -345,6 +345,7 @@ async function uploadPhoto(pid, file){
   return S.sb.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl + '?v=' + Date.now();
 }
 function showPhotoPreview(input){
+  const other = input.id==='f_photo_cam' ? $('#f_photo_gal') : $('#f_photo_cam'); if(other) other.value='';
   const f=input.files&&input.files[0]; const box=$('#f_prev'); if(!box) return;
   if(f){ box.innerHTML=''; const im=document.createElement('img'); im.src=URL.createObjectURL(f); im.alt='Vista previa'; box.appendChild(im); }
 }
@@ -383,7 +384,13 @@ function productModal(id){
   <div class="form">
     <div class="full row" style="gap:12px;align-items:center">
       <div id="f_prev" class="thumb">${p&&p.photo?`<img src="${esc(p.photo)}" alt="Foto actual">`:'<span class="muted small">Sin foto</span>'}</div>
-      <div class="stack" style="gap:6px;flex:1;min-width:180px"><label class="f">Foto del producto<input type="file" id="f_photo" accept="image/*" data-photo="1"></label>
+      <div class="stack" style="gap:6px;flex:1;min-width:180px"><div class="f">Foto del producto</div>
+      <div class="row" style="gap:8px">
+        <button type="button" class="btn sec sm" data-act="photocam">📷 Tomar foto</button>
+        <button type="button" class="btn sec sm" data-act="photogal">🖼️ Elegir de galería</button>
+      </div>
+      <input type="file" id="f_photo_cam" accept="image/*" capture="environment" data-photo="1" class="hidden">
+      <input type="file" id="f_photo_gal" accept="image/*" data-photo="1" class="hidden">
       ${p&&p.photo?'<label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="f_nophoto" style="width:auto"> Quitar foto</label>':''}</div></div>
     <label class="f full">Nombre<input type="text" id="f_name" value="${esc(p?.name||'')}"></label>
     <label class="f">Categoría<input type="text" id="f_cat" list="dl_cat" value="${esc(p?.category||'')}"></label>
@@ -409,7 +416,7 @@ async function saveProduct(id){
   pub.photo = old && old.photo ? old.photo : '';
   if ($('#f_nophoto') && $('#f_nophoto').checked) pub.photo = '';
   await safe(async()=>{
-    const file = $('#f_photo') && $('#f_photo').files[0];
+    const file = ($('#f_photo_cam') && $('#f_photo_cam').files[0]) || ($('#f_photo_gal') && $('#f_photo_gal').files[0]);
     if (file) { toast('Subiendo foto…'); pub.photo = await uploadPhoto(pid, file); }
     await S.db.doc('products/'+pid).set(pub);
     await S.db.doc(PRIV+'/costs/'+pid).set(priv);
@@ -697,6 +704,8 @@ document.addEventListener('click',e=>{
   const a=b.dataset.act, id=b.dataset.id, k=b.dataset.k;
   switch(a){
     case 'tab': S.tab=k; render(); window.scrollTo(0,0); break;
+    case 'photocam': $('#f_photo_cam').click(); break;
+    case 'photogal': $('#f_photo_gal').click(); break;
     case 'login': doLogin(); break;
     case 'logout': S.sb.auth.signOut().then(()=>location.reload()); break;
     case 'pdf': safe(()=>downloadCatalogPdf(false)); break;
