@@ -393,7 +393,9 @@ function productModal(id){
       <input type="file" id="f_photo_gal" accept="image/*" data-photo="1" class="hidden">
       ${p&&p.photo?'<label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="f_nophoto" style="width:auto"> Quitar foto</label>':''}</div></div>
     <label class="f full">Nombre<input type="text" id="f_name" value="${esc(p?.name||'')}"></label>
-    <label class="f">Categoría<input type="text" id="f_cat" list="dl_cat" value="${esc(p?.category||'')}"></label>
+    <div class="f">Categoría
+      <select id="f_catsel" data-catsel="1">${(()=>{const L=cats().length?cats():allCats(); const cur=p?.category||''; return `<option value="" ${cur?'':'selected'}>Elige una categoría…</option>`+L.map(c=>`<option value="${esc(c)}" ${c===cur?'selected':''}>${esc(c)}</option>`).join('')+`<option value="__new">+ Nueva categoría…</option>`;})()}</select>
+      <input type="text" id="f_cat" class="hidden" placeholder="Nombre de la nueva categoría" style="margin-top:6px"></div>
     <label class="f">Proveedor<input type="text" id="f_sup" list="dl_sup" value="${esc(c.supplier||'')}"></label>
     <label class="f">Stock actual<input type="number" step="any" id="f_stock" value="${esc(p?num(p.stock):0)}"></label>
     <label class="f">Stock mínimo (avisar al llegar)<input type="number" step="any" id="f_min" value="${esc(num(c.min))}"></label>
@@ -408,8 +410,11 @@ function productModal(id){
 async function saveProduct(id){
   const g=i=>$('#'+i).value.trim();
   const name=g('f_name'); if(!name) return toast('Falta el nombre del producto');
+  const sel=$('#f_catsel').value;
+  const category = sel==='__new' ? g('f_cat') : sel;
+  if(!category) return toast(sel==='__new' ? 'Escribe el nombre de la nueva categoría' : 'Elige una categoría');
   const pid=id||S.db.collection('products').doc().id;
-  const pub={name,category:g('f_cat')||'General',price:num(g('f_price')),offer:num(g('f_offer')),stock:num(g('f_stock')),desc:g('f_desc'),active:$('#f_active').checked};
+  const pub={name,category:category,price:num(g('f_price')),offer:num(g('f_offer')),stock:num(g('f_stock')),desc:g('f_desc'),active:$('#f_active').checked};
   const priv={cost:num(g('f_cost')),supplier:g('f_sup'),min:num(g('f_min'))};
   const old = id ? S.products[id] : null;
   pub.photo = old && old.photo ? old.photo : '';
@@ -763,6 +768,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.photo) showPhotoPreview(t);
+  if(t.dataset.catsel){ const inp=$('#f_cat'); if(inp){ inp.classList.toggle('hidden', t.value!=='__new'); if(t.value==='__new') inp.focus(); } }
   if(t.dataset.chg==='saleday'){ if(t.value){ S.saleDay=t.value; render(); } }
   if(t.dataset.sl) render();
   if(t.dataset.ord==='qty') render();
