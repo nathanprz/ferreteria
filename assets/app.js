@@ -254,6 +254,8 @@ function adminHtml(){
 const kpi = (l,v,cls='',s='') => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v num">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
 const marginPct = (price,c) => price>0 ? Math.round((price-c)/price*100) : 0;
 
+const thumbOf = (p,cls='') => `<div class="thumb ${cls}" aria-hidden="true">${p&&p.photo?`<img src="${esc(p.photo)}" alt="" loading="lazy">`:`<span>${icon(p&&p.category)}</span>`}</div>`;
+
 /* ---------- Ventas ---------- */
 function tabVentas(){
   const day=S.saleDay, entries=((S.sales[day]||{}).entries||[]).slice().sort((a,b)=>b.ts-a.ts);
@@ -263,7 +265,7 @@ function tabVentas(){
   const cartTotal=S.saleCart.reduce((s,l)=>s+num(l.price)*num(l.qty),0);
   const cartCost=S.saleCart.reduce((s,l)=>s+num(l.cost)*num(l.qty),0);
   return `<div class="stack">
-  <div class="row"><h2 class="grow">Ventas del día</h2>
+  <div class="row"><h2 class="grow" style="min-width:200px">Ventas del día</h2>
     <button class="btn sec sm" data-act="dayshift" data-n="-1" aria-label="Día anterior">◀</button>
     <input type="date" id="saleDay" value="${day}" data-chg="saleday" style="width:auto" aria-label="Fecha">
     <button class="btn sec sm" data-act="dayshift" data-n="1" aria-label="Día siguiente">▶</button>
@@ -278,19 +280,24 @@ function tabVentas(){
   <div class="card"><h3>Registrar venta</h3>
     <div class="actions" style="margin-bottom:12px"><button class="btn" data-act="salescan">📷 Escanear código</button></div>
     <input type="search" id="sq" data-bind="sq" data-live="1" placeholder="Buscar producto o escribir/escanear código…" value="${esc(fv('sq'))}" aria-label="Buscar producto vendido">
-    ${q?(results.length?`<div style="margin-top:8px">${results.map(p=>`<div class="line"><div class="grow"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.category||'')} · stock ${qtyf(num(p.stock))}</span></div><span class="num">${money(unitPrice(p))}</span><button class="btn sm" data-act="saleadd" data-id="${esc(p.id)}">Agregar</button></div>`).join('')}</div>`:'<div class="muted small" style="margin-top:8px">Sin coincidencias. Da de alta el producto en Inventario.</div>'):''}
-    ${S.saleCart.length?`<div class="tw" style="margin-top:12px"><table style="min-width:520px"><thead><tr><th>Producto</th><th class="r">Cantidad</th><th class="r">Precio final (puedes bajarlo)</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
-      ${S.saleCart.map((l,i)=>{const lp=num(l.list)||num(l.price),pr=num(l.price),off=lp-pr;return `<tr><td>${esc(l.name)}${S.products[l.pid]&&num(l.qty)>num(S.products[l.pid].stock)?' <span class="pill warn">excede stock</span>':''}<div class="small muted">Precio lista ${money(lp)}</div></td>
-      <td class="r"><input type="number" step="any" min="0" id="sl_q${i}" data-sl="qty" data-i="${i}" value="${esc(l.qty)}" style="width:80px;text-align:right"></td>
-      <td class="r"><input type="number" step="any" min="0" id="sl_p${i}" data-sl="price" data-i="${i}" value="${esc(l.price)}" style="width:96px;text-align:right">${off>0?`<div class="small good-t" style="margin-top:3px">Descuento ${money(off)} (${Math.round(off/lp*100)}%)</div>`:''}${pr<num(l.cost)?`<div class="small bad-t" style="margin-top:3px">Por debajo del costo (${money(l.cost)})</div>`:''}${off>0?`<button class="btn sec sm" style="margin-top:4px" data-act="listprice" data-i="${i}">Precio lista</button>`:''}</td>
-      <td class="r num">${money(pr*num(l.qty))}</td>
-      <td class="r"><button class="btn sec sm" data-act="saledel" data-i="${i}" aria-label="Quitar">✕</button></td></tr>`;}).join('')}</tbody></table></div>
+    ${q?(results.length?`<div style="margin-top:8px">${results.map(p=>`<div class="line">${thumbOf(p,"sm")}<div class="grow"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.category||'')} · stock ${qtyf(num(p.stock))}</span></div><span class="num">${money(unitPrice(p))}</span><button class="btn sm" data-act="saleadd" data-id="${esc(p.id)}">Agregar</button></div>`).join('')}</div>`:'<div class="muted small" style="margin-top:8px">Sin coincidencias. Da de alta el producto en Inventario.</div>'):''}
+    ${S.saleCart.length?`<div class="slist" style="margin-top:12px">
+      ${S.saleCart.map((l,i)=>{const pp=S.products[l.pid],lp=num(l.list)||num(l.price),pr=num(l.price),off=lp-pr;return `<div class="sl">
+        ${thumbOf(pp||{category:''})}
+        <div class="sl-main"><div class="sl-name">${esc(l.name)}${pp&&num(l.qty)>num(pp.stock)?' <span class="pill warn">excede stock</span>':''}</div>
+          <div class="small muted">Precio lista ${money(lp)}</div>
+          ${off>0?`<div class="small good-t">Descuento ${money(off)} (${Math.round(off/lp*100)}%) <button class="btn sec sm" data-act="listprice" data-i="${i}">Precio lista</button></div>`:''}
+          ${pr<num(l.cost)?`<div class="small bad-t">Por debajo del costo (${money(l.cost)})</div>`:''}</div>
+        <div class="sl-sub"><b class="num">${money(pr*num(l.qty))}</b><button class="btn sec sm" data-act="saledel" data-i="${i}" aria-label="Quitar">✕</button></div>
+        <div class="sl-fields"><label class="f">Cantidad<input type="number" step="any" min="0" inputmode="decimal" id="sl_q${i}" data-sl="qty" data-i="${i}" value="${esc(l.qty)}"></label>
+          <label class="f">Precio final<input type="number" step="any" min="0" inputmode="decimal" id="sl_p${i}" data-sl="price" data-i="${i}" value="${esc(l.price)}"></label></div></div>`;}).join('')}
+      </div>
       <div class="row" style="margin-top:12px;justify-content:space-between"><div><b class="num" style="font-size:20px">Total ${money(cartTotal)}</b> <span class="muted small">· costo ${money(cartCost)} · ganancia ${money(cartTotal-cartCost)}</span></div>
       <div class="row"><button class="btn sec" data-act="salecancel">Limpiar</button><button class="btn" data-act="salesave">Registrar venta</button></div></div>`:''}
   </div>
   <div><h3 style="margin-bottom:8px">Ventas registradas</h3>
   ${entries.length?`<div class="stack" style="gap:10px">${entries.map(e=>`<div class="card" style="padding:12px 14px"><div class="row" style="justify-content:space-between"><span class="muted small">${new Date(e.ts).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}</span><span><b class="num">${money(e.total)}</b> <button class="btn bad sm" data-act="entrydel" data-id="${esc(e.id)}">Eliminar</button></span></div>
-      <div class="small" style="margin-top:4px">${e.items.map(it=>`${qtyf(it.qty)} × ${esc(it.name)} <span class="muted">(${money(it.price)}${num(it.list)>num(it.price)?', lista '+money(it.list):''})</span>`).join(' · ')}</div></div>`).join('')}</div>`:'<div class="card empty">Aún no hay ventas este día.</div>'}
+      <div class="stack" style="gap:6px;margin-top:8px">${e.items.map(it=>`<div class="row" style="flex-wrap:nowrap;gap:10px">${thumbOf(S.products[it.pid]||{category:''},'sm')}<div class="small">${qtyf(it.qty)} × ${esc(it.name)} <span class="muted">(${money(it.price)}${num(it.list)>num(it.price)?', lista '+money(it.list):''})</span></div></div>`).join('')}</div></div>`).join('')}</div>`:'<div class="card empty">Aún no hay ventas este día.</div>'}
   </div></div>`;
 }
 async function saveSale(){
@@ -452,17 +459,17 @@ function tabInventario(){
   <h2>Inventario</h2>
   <div class="actions"><button class="btn sec" data-act="invscan">📷 Escanear código</button><button class="btn sec" data-act="invlabels">🏷️ Etiquetas</button><button class="btn" data-act="pedit" data-id="">+ Nuevo producto</button></div>
   <div class="kpis">${kpi('Productos',all.length)}${kpi('Valor del inventario (costo)',money(invCost),'accent')}${kpi('Valor a precio cliente',money(invSale),'good')}${kpi('Por surtir',low,low?'warn':'',low?'stock en el mínimo o menos':'todo en orden')}</div>
-  <div class="row"><input type="search" id="iq" data-bind="iq" data-live="1" placeholder="Buscar por nombre, categoría, proveedor o código" value="${esc(fv('iq'))}" style="flex:1;min-width:200px" aria-label="Buscar">
+  <div class="row"><input type="search" id="iq" data-bind="iq" data-live="1" placeholder="Buscar por nombre, categoría, proveedor o código" value="${esc(fv('iq'))}" style="flex:1;min-width:240px" aria-label="Buscar">
     <select id="icat" data-bind="icat" data-redraw="1" style="width:auto" aria-label="Categoría"><option>Todas</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
   ${!all.length?`<div class="card empty">Todavía no tienes productos.<br><br><button class="btn" data-act="pedit" data-id="">Agregar el primero</button> <button class="btn sec" data-act="seed">Cargar productos de ejemplo</button></div>`:
-  `<div class="tw"><table><thead><tr><th>Producto</th><th>Proveedor</th><th class="r">Stock</th><th class="r">Costo proveedor</th><th class="r">Precio cliente</th><th class="r">Margen</th><th></th></tr></thead><tbody>
+  `<div class="tw"><table class="rt"><thead><tr><th>Producto</th><th>Proveedor</th><th class="r">Stock</th><th class="r">Costo proveedor</th><th class="r">Precio cliente</th><th class="r">Margen</th><th></th></tr></thead><tbody>
   ${list.map(p=>{const c=cost(p.id),s=num(p.stock),m=minOf(p.id),lowp=s<=m;return `<tr>
-    <td><div class="row" style="flex-wrap:nowrap;gap:10px"><div class="thumb sm">${p.photo?`<img src="${esc(p.photo)}" alt="" loading="lazy">`:''}</div><div><b>${esc(p.name)}</b><div class="small muted">${esc(p.category||'')}${p.active===false?' · oculto en catálogo':''}${onOffer(p)?' · <span class="pill good">oferta '+money(p.offer)+'</span>':''}</div></div></div></td>
-    <td>${esc(supOf(p.id))||'<span class="muted">—</span>'}</td>
-    <td class="r num ${s<=0?'bad-t':''}">${qtyf(s)}${lowp?` <span class="pill ${s<=0?'bad':'warn'}">${s<=0?'agotado':'bajo'}</span>`:''}</td>
-    <td class="r num">${money(c)}</td><td class="r num">${money(p.price)}</td>
-    <td class="r num ${marginPct(num(p.price),c)<15?'bad-t':''}">${marginPct(num(p.price),c)}%</td>
-    <td class="r" style="white-space:nowrap"><button class="btn sec sm" data-act="entry" data-id="${esc(p.id)}">+ Entrada</button> <button class="btn sec sm" data-act="pedit" data-id="${esc(p.id)}">Editar</button></td></tr>`;}).join('')}
+    <td class="c-full"><div class="row" style="flex-wrap:nowrap;gap:10px">${thumbOf(p,'sm')}<div><b>${esc(p.name)}</b><div class="small muted">${esc(p.category||'')}${p.active===false?' · oculto en catálogo':''}${onOffer(p)?' · <span class="pill good">oferta '+money(p.offer)+'</span>':''}</div></div></div></td>
+    <td data-label="Proveedor">${esc(supOf(p.id))||'<span class="muted">—</span>'}</td>
+    <td data-label="Stock" class="r num ${s<=0?'bad-t':''}">${qtyf(s)}${lowp?` <span class="pill ${s<=0?'bad':'warn'}">${s<=0?'agotado':'bajo'}</span>`:''}</td>
+    <td data-label="Costo proveedor" class="r num">${money(c)}</td><td data-label="Precio cliente" class="r num">${money(p.price)}</td>
+    <td data-label="Margen" class="r num ${marginPct(num(p.price),c)<15?'bad-t':''}">${marginPct(num(p.price),c)}%</td>
+    <td class="r c-full c-act"><button class="btn sec sm" data-act="entry" data-id="${esc(p.id)}">+ Entrada</button> <button class="btn sec sm" data-act="pedit" data-id="${esc(p.id)}">Editar</button></td></tr>`;}).join('')}
   </tbody></table></div>`}
   </div>`;
 }
@@ -627,12 +634,12 @@ function tabPedido(){
     return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>${esc(n)}</h3>
       <div class="row"><button class="btn sec sm" data-act="ordcopy" data-s="${esc(n)}">Copiar pedido</button>
       ${phone?`<a class="btn wa sm" target="_blank" rel="noopener" href="https://wa.me/${phone}?text=${encodeURIComponent(text)}">Enviar por WhatsApp</a>`:`<a class="btn wa sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Enviar por WhatsApp</a>`}</div></div>
-      <div class="tw" style="border:0;border-radius:0"><table style="min-width:480px"><tbody>${g.map(l=>`<tr>
-      <td style="width:34px">${l.auto?`<input type="checkbox" data-ord="on" data-id="${esc(l.pid)}" ${l.on?'checked':''} aria-label="Incluir ${esc(l.name)}">`:''}</td>
-      <td>${esc(l.name)}<div class="small muted">${l.auto?`Stock ${qtyf(l.stock)} · bajo mínimo`:'Agregado a mano'}</div></td>
-      <td class="r" style="width:150px">${l.auto?`<input type="number" step="any" min="0" id="oq_${esc(l.pid)}" data-ord="qty" data-id="${esc(l.pid)}" value="${esc(l.qty)}" style="width:80px;text-align:right">`:`<span class="num">${qtyf(l.qty)}</span>`}</td>
-      <td class="r num muted" style="width:100px">${money(l.qty*l.cost)}</td>
-      <td class="r" style="width:50px">${l.auto?'':`<button class="btn sec sm" data-act="extradel" data-id="${esc(l.id)}" aria-label="Quitar">✕</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;}).join('')}
+      <div class="tw" style="border:0;border-radius:0"><table class="rt" style="min-width:0"><tbody>${g.map(l=>`<tr>
+      <td class="c-chk">${l.auto?`<input type="checkbox" data-ord="on" data-id="${esc(l.pid)}" ${l.on?'checked':''} aria-label="Incluir ${esc(l.name)}">`:''}</td>
+      <td class="c-name">${esc(l.name)}<div class="small muted">${l.auto?`Stock ${qtyf(l.stock)} · bajo mínimo`:'Agregado a mano'}</div></td>
+      <td class="r c-qty" data-label="Cantidad">${l.auto?`<input type="number" step="any" min="0" id="oq_${esc(l.pid)}" data-ord="qty" data-id="${esc(l.pid)}" value="${esc(l.qty)}" style="width:80px;text-align:right">`:`<span class="num">${qtyf(l.qty)}</span>`}</td>
+      <td class="r num muted c-cost" data-label="Costo">${money(l.qty*l.cost)}</td>
+      <td class="r c-x">${l.auto?'':`<button class="btn sec sm" data-act="extradel" data-id="${esc(l.id)}" aria-label="Quitar">✕</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;}).join('')}
   </div>`;
 }
 function extraModal(){
@@ -747,7 +754,7 @@ function tabTienda(){
     <div class="small muted" style="margin:8px 0">Escribe el número con código de país y sin espacios. Para México: 52 y luego 10 dígitos. Si usas 521, WhatsApp lo acepta igual.</div>
     <button class="btn" data-act="cfgsave">Guardar datos</button></div>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">Paquetes completos</h3><button class="btn" data-act="pkedit" data-id="">+ Nuevo paquete</button></div>
-    ${pk.length?`<div class="tw" style="border:0"><table><thead><tr><th>Paquete</th><th class="r">Precio</th><th class="r">Ahorro</th><th class="r">Disponibles</th><th></th></tr></thead><tbody>${pk.map(k=>{const i=pkgInfo(k);return `<tr><td><b>${esc(k.name)}</b><div class="small muted">${i.items.map(x=>qtyf(x.qty)+'× '+esc(x.p.name)).join(', ')}${k.active===false?' · oculto':''}</div></td><td class="r num">${money(k.price)}</td><td class="r num">${money(Math.max(0,i.save))}</td><td class="r num">${i.max}</td><td class="r"><button class="btn sec sm" data-act="pkedit" data-id="${esc(k.id)}">Editar</button></td></tr>`;}).join('')}</tbody></table></div>`:'<div class="muted">Aún no tienes paquetes. Arma kits como “Kit para pintar un cuarto” o “Instalación de lavabo”.</div>'}</div>
+    ${pk.length?`<div class="tw" style="border:0"><table class="rt"><thead><tr><th>Paquete</th><th class="r">Precio</th><th class="r">Ahorro</th><th class="r">Disponibles</th><th></th></tr></thead><tbody>${pk.map(k=>{const i=pkgInfo(k);return `<tr><td class="c-full"><b>${esc(k.name)}</b><div class="small muted">${i.items.map(x=>qtyf(x.qty)+'× '+esc(x.p.name)).join(', ')}${k.active===false?' · oculto':''}</div></td><td data-label="Precio" class="r num">${money(k.price)}</td><td data-label="Ahorro" class="r num">${money(Math.max(0,i.save))}</td><td data-label="Disponibles" class="r num">${i.max}</td><td class="r c-full c-act"><button class="btn sec sm" data-act="pkedit" data-id="${esc(k.id)}">Editar</button></td></tr>`;}).join('')}</tbody></table></div>`:'<div class="muted">Aún no tienes paquetes. Arma kits como “Kit para pintar un cuarto” o “Instalación de lavabo”.</div>'}</div>
   <div class="card"><h3>Ofertas activas</h3>${offers.length?offers.map(p=>`<div class="line"><span>${esc(p.name)}</span><span class="num"><s class="muted">${money(p.price)}</s> <b>${money(p.offer)}</b> <button class="btn sec sm" data-act="pedit" data-id="${esc(p.id)}">Editar</button></span></div>`).join(''):'<div class="muted">Para crear una oferta, edita un producto en Inventario y escribe un precio de oferta menor al normal.</div>'}</div>
   <div class="card"><h3>Compartir con clientes</h3><div class="small">Tus clientes entran a la página principal del sitio (la que no dice “admin”). Ven productos, paquetes y ofertas, y arman su pedido que se les abre listo para enviar a tu WhatsApp. Nunca ven tus costos ni tus ventas.</div>
     <div class="row" style="margin-top:12px"><a class="btn sec" href="../" target="_blank" rel="noopener">Abrir catálogo</a><button class="btn" data-act="pdf">Descargar catálogo en PDF</button><button class="btn sec" data-act="pdfshare">Compartir PDF</button></div>
