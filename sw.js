@@ -1,7 +1,7 @@
 /* Service worker: la app abre aunque no haya señal (sin datos nuevos). Los datos viven en Supabase. */
-const CACHE = 'ferreteria-v5';
+const CACHE = 'ferreteria-v6';
 const SHELL = ['./','./admin/','./config.js','./assets/style.css','./assets/app.js','./assets/store.js','./assets/pdf.js',
-  './assets/vendor/supabase.js','./assets/vendor/jspdf.umd.min.js','./assets/vendor/jspdf.plugin.autotable.min.js',
+  './assets/vendor/supabase.js','./assets/vendor/jspdf.umd.min.js','./assets/vendor/jspdf.plugin.autotable.min.js','./assets/vendor/zxing.min.js',
   './icons/icon-192.png','./icons/icon-512.png','./icons/icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())); });

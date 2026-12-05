@@ -258,7 +258,7 @@ function tabVentas(){
   const day=S.saleDay, entries=((S.sales[day]||{}).entries||[]).slice().sort((a,b)=>b.ts-a.ts);
   const t=totals(entries), mo=totals(entriesIn(0).filter(e=>e.day.slice(0,7)===dayKey().slice(0,7)));
   const q=norm(fv('sq'));
-  const results = q ? prods().filter(p=>norm(p.name+' '+p.category).includes(q)).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,8) : [];
+  const results = q ? prods().filter(p=>norm(p.name+' '+p.category+' '+(p.barcode||'')).includes(q)).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,8) : [];
   const cartTotal=S.saleCart.reduce((s,l)=>s+num(l.price)*num(l.qty),0);
   const cartCost=S.saleCart.reduce((s,l)=>s+num(l.cost)*num(l.qty),0);
   return `<div class="stack">
@@ -274,8 +274,8 @@ function tabVentas(){
     ${kpi('Ganancia',money(t.sold-t.cost),(t.sold-t.cost)>=0?'good':'warn',t.sold?`margen ${Math.round((t.sold-t.cost)/t.sold*100)}%`:'')}
     ${kpi('Este mes',money(mo.sold),'',`ganancia ${money(mo.sold-mo.cost)}`)}
   </div>
-  <div class="card"><h3>Registrar venta</h3>
-    <input type="search" id="sq" data-bind="sq" data-live="1" placeholder="Buscar producto vendido…" value="${esc(fv('sq'))}" aria-label="Buscar producto vendido">
+  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Registrar venta</h3><button class="btn" data-act="salescan">📷 Escanear código</button></div>
+    <input type="search" id="sq" data-bind="sq" data-live="1" placeholder="Buscar producto o escribir/escanear código…" value="${esc(fv('sq'))}" aria-label="Buscar producto vendido">
     ${q?(results.length?`<div style="margin-top:8px">${results.map(p=>`<div class="line"><div class="grow"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.category||'')} · stock ${qtyf(num(p.stock))}</span></div><span class="num">${money(unitPrice(p))}</span><button class="btn sm" data-act="saleadd" data-id="${esc(p.id)}">Agregar</button></div>`).join('')}</div>`:'<div class="muted small" style="margin-top:8px">Sin coincidencias. Da de alta el producto en Inventario.</div>'):''}
     ${S.saleCart.length?`<div class="tw" style="margin-top:12px"><table style="min-width:520px"><thead><tr><th>Producto</th><th class="r">Cantidad</th><th class="r">Precio</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
       ${S.saleCart.map((l,i)=>`<tr><td>${esc(l.name)}${S.products[l.pid]&&num(l.qty)>num(S.products[l.pid].stock)?' <span class="pill warn">excede stock</span>':''}</td>
@@ -325,6 +325,70 @@ function ask(msg, yes){
   $('#yes').onclick=()=>{ closeModal(); yes(); };
 }
 
+/* ---------- Código de barras ---------- */
+const normCode = c => String(c||'').trim().replace(/^0+/,'');
+const byBarcode = code => { const n=normCode(code); return n ? prods().find(p=>p.barcode && normCode(p.barcode)===n) : null; };
+let SCAN=null;
+function beep(){ try{ const a=new (window.AudioContext||window.webkitAudioContext)(), o=a.createOscillator(), g=a.createGain(); o.frequency.value=880; g.gain.value=.08; o.connect(g); g.connect(a.destination); o.start(); setTimeout(()=>{o.stop();a.close();},120); }catch(_){} }
+function loadScript(src){ return new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s); }); }
+function ensureScanner(){
+  let d=$('#scanner'); if(d) return d;
+  d=document.createElement('div'); d.id='scanner'; d.className='modal hidden'; d.style.zIndex=80;
+  d.innerHTML=`<div class="sheet"><div class="mh"><h3>Escanear código de barras</h3><button class="x" data-act="scanclose" aria-label="Cerrar">✕</button></div>
+    <div class="scanbox"><video id="scan_v" playsinline muted autoplay></video><div class="scanline"></div></div>
+    <div class="small muted" id="scan_msg">Apunta la cámara al código de barras.</div>
+    <div class="row"><input type="text" id="scan_manual" placeholder="O escribe el código" inputmode="numeric" style="flex:1;min-width:150px"><button class="btn sm" data-act="scanmanual">Usar</button></div>
+    <button class="btn sec" data-act="scanclose" id="scan_done">Terminar</button></div>`;
+  document.body.appendChild(d); return d;
+}
+async function startScan(onCode, opts={}){
+  const d=ensureScanner(); d.classList.remove('hidden');
+  SCAN={onCode, continuous:!!opts.continuous, last:'', lastAt:0, stream:null, timer:null, reader:null, count:0};
+  const msg=$('#scan_msg'), v=$('#scan_v'); $('#scan_manual').value='';
+  $('#scan_done').textContent = SCAN.continuous ? 'Terminar' : 'Cancelar';
+  const handle = code => {
+    code=String(code||'').trim(); if(!code||!SCAN) return;
+    const now=Date.now(); if(code===SCAN.last && now-SCAN.lastAt<1800) return;
+    SCAN.last=code; SCAN.lastAt=now; beep();
+    const keep=SCAN.continuous, cb=SCAN.onCode; SCAN.count++;
+    if(!keep) stopScan();
+    const m=cb(code); if(keep && $('#scan_msg')) $('#scan_msg').textContent = m || ('Leído: '+code);
+  };
+  SCAN.handle=handle;
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) throw new Error('sin cámara');
+    const cons={video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false};
+    if('BarcodeDetector' in window){
+      SCAN.stream=await navigator.mediaDevices.getUserMedia(cons); v.srcObject=SCAN.stream; await v.play().catch(()=>{});
+      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','codabar']});
+      SCAN.timer=setInterval(async()=>{ try{ const r=await det.detect(v); if(r&&r[0]) handle(r[0].rawValue); }catch(_){} },250);
+    } else {
+      if(!window.ZXing) await loadScript('../assets/vendor/zxing.min.js');
+      const hints=new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.ITF]); hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+      SCAN.reader=new ZXing.BrowserMultiFormatReader(hints);
+      SCAN.reader.decodeFromConstraints(cons, v, (res)=>{ if(res) handle(res.getText()); }).catch(()=>{ if(msg) msg.textContent='No pudimos abrir la cámara. Escribe el código a mano.'; });
+    }
+  }catch(e){ msg.textContent='No pudimos abrir la cámara (revisa el permiso del navegador). Puedes escribir el código a mano.'; }
+}
+function stopScan(){
+  if(SCAN){ clearInterval(SCAN.timer); try{ SCAN.reader&&SCAN.reader.reset(); }catch(_){} try{ SCAN.stream&&SCAN.stream.getTracks().forEach(t=>t.stop()); }catch(_){} }
+  const v=$('#scan_v'); if(v){ try{ v.srcObject=null; }catch(_){} }
+  SCAN=null; const d=$('#scanner'); if(d) d.classList.add('hidden');
+}
+function addToSaleByCode(code){
+  const p=byBarcode(code);
+  if(!p){ toast('Código '+code+' no registrado'); return 'Código '+code+' no registrado'; }
+  const ex=S.saleCart.find(l=>l.pid===p.id);
+  if(ex) ex.qty=num(ex.qty)+1; else S.saleCart.push({pid:p.id,name:p.name,qty:1,price:unitPrice(p),cost:cost(p.id)});
+  S.form.sq=''; render();
+  return '✓ '+p.name+' (x'+qtyf(S.saleCart.find(l=>l.pid===p.id).qty)+')';
+}
+function inventoryScan(code){
+  const p=byBarcode(code);
+  if(p){ toast(p.name); productModal(p.id); }
+  else { toast('Código nuevo: registra el producto'); productModal(''); const f=$('#f_barcode'); if(f) f.value=code; }
+}
+
 /* ---------- Fotos ---------- */
 const PHOTO_BUCKET = 'product-photos';
 function resizeImage(file, max=900){
@@ -353,15 +417,15 @@ function showPhotoPreview(input){
 /* ---------- Inventario ---------- */
 function tabInventario(){
   const q=norm(fv('iq')), cat=fv('icat','Todas');
-  let list=prods().filter(p=>(cat==='Todas'||p.category===cat)&&(!q||norm(p.name+' '+p.category+' '+supOf(p.id)).includes(q))).sort((a,b)=>a.name.localeCompare(b.name));
+  let list=prods().filter(p=>(cat==='Todas'||p.category===cat)&&(!q||norm(p.name+' '+p.category+' '+supOf(p.id)+' '+(p.barcode||'')).includes(q))).sort((a,b)=>a.name.localeCompare(b.name));
   const all=prods();
   const invCost=all.reduce((s,p)=>s+Math.max(0,num(p.stock))*cost(p.id),0);
   const invSale=all.reduce((s,p)=>s+Math.max(0,num(p.stock))*num(p.price),0);
   const low=all.filter(p=>num(p.stock)<=minOf(p.id)).length;
   return `<div class="stack">
-  <div class="row"><h2 class="grow">Inventario</h2><button class="btn" data-act="pedit" data-id="">+ Nuevo producto</button></div>
+  <div class="row"><h2 class="grow">Inventario</h2><button class="btn sec" data-act="invscan">📷 Escanear</button><button class="btn" data-act="pedit" data-id="">+ Nuevo producto</button></div>
   <div class="kpis">${kpi('Productos',all.length)}${kpi('Valor del inventario (costo)',money(invCost),'accent')}${kpi('Valor a precio cliente',money(invSale),'good')}${kpi('Por surtir',low,low?'warn':'',low?'stock en el mínimo o menos':'todo en orden')}</div>
-  <div class="row"><input type="search" id="iq" data-bind="iq" data-live="1" placeholder="Buscar por nombre, categoría o proveedor" value="${esc(fv('iq'))}" style="flex:1;min-width:200px" aria-label="Buscar">
+  <div class="row"><input type="search" id="iq" data-bind="iq" data-live="1" placeholder="Buscar por nombre, categoría, proveedor o código" value="${esc(fv('iq'))}" style="flex:1;min-width:200px" aria-label="Buscar">
     <select id="icat" data-bind="icat" data-redraw="1" style="width:auto" aria-label="Categoría"><option>Todas</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
   ${!all.length?`<div class="card empty">Todavía no tienes productos.<br><br><button class="btn" data-act="pedit" data-id="">Agregar el primero</button> <button class="btn sec" data-act="seed">Cargar productos de ejemplo</button></div>`:
   `<div class="tw"><table><thead><tr><th>Producto</th><th>Proveedor</th><th class="r">Stock</th><th class="r">Costo proveedor</th><th class="r">Precio cliente</th><th class="r">Margen</th><th></th></tr></thead><tbody>
@@ -393,6 +457,7 @@ function productModal(id){
       <input type="file" id="f_photo_gal" accept="image/*" data-photo="1" class="hidden">
       ${p&&p.photo?'<label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="f_nophoto" style="width:auto"> Quitar foto</label>':''}</div></div>
     <label class="f full">Nombre<input type="text" id="f_name" value="${esc(p?.name||'')}"></label>
+    <div class="full f">Código de barras (opcional)<div class="row" style="flex-wrap:nowrap"><input type="text" id="f_barcode" inputmode="numeric" value="${esc(p?.barcode||'')}" placeholder="Escanea o escribe el código" style="flex:1"><button type="button" class="btn sec" data-act="formscan">📷 Escanear</button></div></div>
     <div class="f">Categoría
       <select id="f_catsel" data-catsel="1">${(()=>{const L=cats().length?cats():allCats(); const cur=p?.category||''; return `<option value="" ${cur?'':'selected'}>Elige una categoría…</option>`+L.map(c=>`<option value="${esc(c)}" ${c===cur?'selected':''}>${esc(c)}</option>`).join('')+`<option value="__new">+ Nueva categoría…</option>`;})()}</select>
       <input type="text" id="f_cat" class="hidden" placeholder="Nombre de la nueva categoría" style="margin-top:6px"></div>
@@ -410,6 +475,8 @@ function productModal(id){
 async function saveProduct(id){
   const g=i=>$('#'+i).value.trim();
   const name=g('f_name'); if(!name) return toast('Falta el nombre del producto');
+  const barcode=g('f_barcode');
+  if(barcode){ const dup=byBarcode(barcode); if(dup && dup.id!==id) return toast('Ese código ya pertenece a: '+dup.name); }
   const sel=$('#f_catsel').value;
   const category = sel==='__new' ? g('f_cat') : sel;
   if(!category) return toast(sel==='__new' ? 'Escribe el nombre de la nueva categoría' : 'Elige una categoría');
@@ -417,6 +484,7 @@ async function saveProduct(id){
   const pub={name,category:category,price:num(g('f_price')),offer:num(g('f_offer')),stock:num(g('f_stock')),desc:g('f_desc'),active:$('#f_active').checked};
   const priv={cost:num(g('f_cost')),supplier:g('f_sup'),min:num(g('f_min'))};
   const old = id ? S.products[id] : null;
+  pub.barcode = barcode;
   pub.photo = old && old.photo ? old.photo : '';
   if ($('#f_nophoto') && $('#f_nophoto').checked) pub.photo = '';
   await safe(async()=>{
@@ -708,6 +776,11 @@ document.addEventListener('click',e=>{
   const a=b.dataset.act, id=b.dataset.id, k=b.dataset.k;
   switch(a){
     case 'tab': S.tab=k; render(); window.scrollTo(0,0); break;
+    case 'salescan': startScan(addToSaleByCode,{continuous:true}); break;
+    case 'invscan': startScan(inventoryScan); break;
+    case 'formscan': startScan(code=>{ const f=$('#f_barcode'); if(f) f.value=code; const dup=byBarcode(code); const cur=$('#mb [data-act=psave]'); if(dup && (!cur || dup.id!==cur.dataset.id)) toast('Ojo: ese código ya es de '+dup.name); }); break;
+    case 'scanclose': { const n=SCAN?SCAN.count:0; stopScan(); render(); break; }
+    case 'scanmanual': { const v=$('#scan_manual').value.trim(); if(v && SCAN) SCAN.handle(v); break; }
     case 'photocam': $('#f_photo_cam').click(); break;
     case 'photogal': $('#f_photo_gal').click(); break;
     case 'login': doLogin(); break;
@@ -775,14 +848,18 @@ document.addEventListener('change',e=>{
   if(t.dataset.ord==='on'){ (S.orderSel[t.dataset.id]||(S.orderSel[t.dataset.id]={qty:1})).on=t.checked; render(); }
   if(t.dataset.redraw){ S.form[t.dataset.bind]=t.value; if(t.dataset.bind==='cdeliv') renderDrawer(); else render(); }
 });
-document.addEventListener('keydown',e=>{ if(e.key==='Enter' && (e.target.id==='lg_pw'||e.target.id==='lg_email')) doLogin(); });
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && (e.target.id==='lg_pw'||e.target.id==='lg_email')) doLogin();
+  if(e.key==='Enter' && e.target.id==='sq'){ const v=e.target.value.trim(); if(v && byBarcode(v)){ e.preventDefault(); addToSaleByCode(v); } }
+  if(e.key==='Enter' && e.target.id==='scan_manual'){ e.preventDefault(); const v=e.target.value.trim(); if(v&&SCAN){ SCAN.handle(v); e.target.value=''; } }
+});
 window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); window.__installEvt=e; renderHdr(); });
 window.addEventListener('appinstalled',()=>{ window.__installEvt=null; renderHdr(); });
 function installApp(){
   if(window.__installEvt){ window.__installEvt.prompt(); window.__installEvt=null; renderHdr(); return; }
   openModal('Instalar la app',`<p>En iPhone: abre esta página en <b>Safari</b>, toca el botón <b>Compartir</b> (cuadro con flecha) y elige <b>Agregar a inicio</b>.</p><p>En Android: abre el menú de Chrome (⋮) y elige <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.</p>`);
 }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(!$('#modal').classList.contains('hidden')) closeModal(); else if(S.cartOpen){ S.cartOpen=false; renderDrawer(); } } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(SCAN){ stopScan(); render(); } else if(!$('#modal').classList.contains('hidden')) closeModal(); else if(S.cartOpen){ S.cartOpen=false; renderDrawer(); } } });
 
 /* ---------- arranque ---------- */
 (async function init(){
