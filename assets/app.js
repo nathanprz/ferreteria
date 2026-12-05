@@ -58,6 +58,7 @@ function entriesIn(days){
   for (const [day,doc] of Object.entries(S.sales)) if (day>=min) for (const e of (doc.entries||[])) out.push({...e,day});
   return out;
 }
+const discOf = es => es.reduce((a,e)=>a+(e.items||[]).reduce((b,i)=>b+Math.max(0,(num(i.list)||num(i.price))-num(i.price))*num(i.qty),0),0);
 const totals = es => es.reduce((a,e)=>({sold:a.sold+num(e.total),cost:a.cost+num(e.cost),count:a.count+1}),{sold:0,cost:0,count:0});
 
 /* ---------- suscripciones ---------- */
@@ -272,30 +273,31 @@ function tabVentas(){
     ${kpi('Total vendido',money(t.sold),'accent',`${t.count} venta${t.count===1?'':'s'}`)}
     ${kpi('Total invertido (costo)',money(t.cost),'',`lo que costó lo vendido`)}
     ${kpi('Ganancia',money(t.sold-t.cost),(t.sold-t.cost)>=0?'good':'warn',t.sold?`margen ${Math.round((t.sold-t.cost)/t.sold*100)}%`:'')}
-    ${kpi('Este mes',money(mo.sold),'',`ganancia ${money(mo.sold-mo.cost)}`)}
+    ${kpi('Descuentos dados',money(discOf(entries)),discOf(entries)>0?'warn':'',discOf(entries)>0?'rebajas del día':'sin rebajas')}${kpi('Este mes',money(mo.sold),'',`ganancia ${money(mo.sold-mo.cost)}`)}
   </div>
-  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Registrar venta</h3><button class="btn" data-act="salescan">📷 Escanear código</button></div>
+  <div class="card"><h3>Registrar venta</h3>
+    <div class="actions" style="margin-bottom:12px"><button class="btn" data-act="salescan">📷 Escanear código</button></div>
     <input type="search" id="sq" data-bind="sq" data-live="1" placeholder="Buscar producto o escribir/escanear código…" value="${esc(fv('sq'))}" aria-label="Buscar producto vendido">
     ${q?(results.length?`<div style="margin-top:8px">${results.map(p=>`<div class="line"><div class="grow"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.category||'')} · stock ${qtyf(num(p.stock))}</span></div><span class="num">${money(unitPrice(p))}</span><button class="btn sm" data-act="saleadd" data-id="${esc(p.id)}">Agregar</button></div>`).join('')}</div>`:'<div class="muted small" style="margin-top:8px">Sin coincidencias. Da de alta el producto en Inventario.</div>'):''}
-    ${S.saleCart.length?`<div class="tw" style="margin-top:12px"><table style="min-width:520px"><thead><tr><th>Producto</th><th class="r">Cantidad</th><th class="r">Precio</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
-      ${S.saleCart.map((l,i)=>`<tr><td>${esc(l.name)}${S.products[l.pid]&&num(l.qty)>num(S.products[l.pid].stock)?' <span class="pill warn">excede stock</span>':''}</td>
+    ${S.saleCart.length?`<div class="tw" style="margin-top:12px"><table style="min-width:520px"><thead><tr><th>Producto</th><th class="r">Cantidad</th><th class="r">Precio final (puedes bajarlo)</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
+      ${S.saleCart.map((l,i)=>{const lp=num(l.list)||num(l.price),pr=num(l.price),off=lp-pr;return `<tr><td>${esc(l.name)}${S.products[l.pid]&&num(l.qty)>num(S.products[l.pid].stock)?' <span class="pill warn">excede stock</span>':''}<div class="small muted">Precio lista ${money(lp)}</div></td>
       <td class="r"><input type="number" step="any" min="0" id="sl_q${i}" data-sl="qty" data-i="${i}" value="${esc(l.qty)}" style="width:80px;text-align:right"></td>
-      <td class="r"><input type="number" step="any" min="0" id="sl_p${i}" data-sl="price" data-i="${i}" value="${esc(l.price)}" style="width:96px;text-align:right"></td>
-      <td class="r num">${money(num(l.price)*num(l.qty))}</td>
-      <td class="r"><button class="btn sec sm" data-act="saledel" data-i="${i}" aria-label="Quitar">✕</button></td></tr>`).join('')}</tbody></table></div>
+      <td class="r"><input type="number" step="any" min="0" id="sl_p${i}" data-sl="price" data-i="${i}" value="${esc(l.price)}" style="width:96px;text-align:right">${off>0?`<div class="small good-t" style="margin-top:3px">Descuento ${money(off)} (${Math.round(off/lp*100)}%)</div>`:''}${pr<num(l.cost)?`<div class="small bad-t" style="margin-top:3px">Por debajo del costo (${money(l.cost)})</div>`:''}${off>0?`<button class="btn sec sm" style="margin-top:4px" data-act="listprice" data-i="${i}">Precio lista</button>`:''}</td>
+      <td class="r num">${money(pr*num(l.qty))}</td>
+      <td class="r"><button class="btn sec sm" data-act="saledel" data-i="${i}" aria-label="Quitar">✕</button></td></tr>`;}).join('')}</tbody></table></div>
       <div class="row" style="margin-top:12px;justify-content:space-between"><div><b class="num" style="font-size:20px">Total ${money(cartTotal)}</b> <span class="muted small">· costo ${money(cartCost)} · ganancia ${money(cartTotal-cartCost)}</span></div>
       <div class="row"><button class="btn sec" data-act="salecancel">Limpiar</button><button class="btn" data-act="salesave">Registrar venta</button></div></div>`:''}
   </div>
   <div><h3 style="margin-bottom:8px">Ventas registradas</h3>
   ${entries.length?`<div class="stack" style="gap:10px">${entries.map(e=>`<div class="card" style="padding:12px 14px"><div class="row" style="justify-content:space-between"><span class="muted small">${new Date(e.ts).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}</span><span><b class="num">${money(e.total)}</b> <button class="btn bad sm" data-act="entrydel" data-id="${esc(e.id)}">Eliminar</button></span></div>
-      <div class="small" style="margin-top:4px">${e.items.map(it=>`${qtyf(it.qty)} × ${esc(it.name)} <span class="muted">(${money(it.price)})</span>`).join(' · ')}</div></div>`).join('')}</div>`:'<div class="card empty">Aún no hay ventas este día.</div>'}
+      <div class="small" style="margin-top:4px">${e.items.map(it=>`${qtyf(it.qty)} × ${esc(it.name)} <span class="muted">(${money(it.price)}${num(it.list)>num(it.price)?', lista '+money(it.list):''})</span>`).join(' · ')}</div></div>`).join('')}</div>`:'<div class="card empty">Aún no hay ventas este día.</div>'}
   </div></div>`;
 }
 async function saveSale(){
   const lines=S.saleCart.filter(l=>num(l.qty)>0);
   if(!lines.length) return toast('Agrega al menos un producto con cantidad');
   const day=S.saleDay;
-  const items=lines.map(l=>({pid:l.pid,name:l.name,qty:num(l.qty),price:num(l.price),cost:num(l.cost)}));
+  const items=lines.map(l=>({pid:l.pid,name:l.name,qty:num(l.qty),price:num(l.price),list:num(l.list)||num(l.price),cost:num(l.cost)}));
   const entry={id:rid(),ts:Date.now(),items,total:items.reduce((s,i)=>s+i.price*i.qty,0),cost:items.reduce((s,i)=>s+i.cost*i.qty,0)};
   await safe(async()=>{
     const entries=[...((S.sales[day]||{}).entries||[]),entry];
@@ -326,7 +328,8 @@ function ask(msg, yes){
 }
 
 /* ---------- Código de barras ---------- */
-const normCode = c => String(c||'').trim().replace(/^0+/,'');
+const normCode = c => String(c||'').trim().toUpperCase().replace(/^0+/,'');
+function nextInternalCode(){ let m=0; prods().forEach(p=>{ const x=/^FER(\d+)$/i.exec(String(p.barcode||'').trim()); if(x) m=Math.max(m,parseInt(x[1],10)); }); return 'FER'+String(m+1).padStart(6,'0'); }
 const byBarcode = code => { const n=normCode(code); return n ? prods().find(p=>p.barcode && normCode(p.barcode)===n) : null; };
 let SCAN=null;
 function beep(){ try{ const a=new (window.AudioContext||window.webkitAudioContext)(), o=a.createOscillator(), g=a.createGain(); o.frequency.value=880; g.gain.value=.08; o.connect(g); g.connect(a.destination); o.start(); setTimeout(()=>{o.stop();a.close();},120); }catch(_){} }
@@ -379,7 +382,7 @@ function addToSaleByCode(code){
   const p=byBarcode(code);
   if(!p){ toast('Código '+code+' no registrado'); return 'Código '+code+' no registrado'; }
   const ex=S.saleCart.find(l=>l.pid===p.id);
-  if(ex) ex.qty=num(ex.qty)+1; else S.saleCart.push({pid:p.id,name:p.name,qty:1,price:unitPrice(p),cost:cost(p.id)});
+  if(ex) ex.qty=num(ex.qty)+1; else S.saleCart.push({pid:p.id,name:p.name,qty:1,price:unitPrice(p),list:unitPrice(p),cost:cost(p.id)});
   S.form.sq=''; render();
   return '✓ '+p.name+' (x'+qtyf(S.saleCart.find(l=>l.pid===p.id).qty)+')';
 }
@@ -387,6 +390,29 @@ function inventoryScan(code){
   const p=byBarcode(code);
   if(p){ toast(p.name); productModal(p.id); }
   else { toast('Código nuevo: registra el producto'); productModal(''); const f=$('#f_barcode'); if(f) f.value=code; }
+}
+
+/* ---------- Etiquetas ---------- */
+function labelsModal(){
+  const all=prods().sort((a,b)=>a.name.localeCompare(b.name)), noCode=all.filter(p=>!p.barcode);
+  openModal('Etiquetas con código de barras', `<p class="small muted">Imprime etiquetas para pegar en productos que no traen código, o cuando se les cae. Al escanear la etiqueta, la app reconoce el producto.</p>
+  ${noCode.length?`<div class="banner stack" style="gap:8px"><div><b>${noCode.length}</b> producto${noCode.length===1?'':'s'} sin código.</div><button class="btn sm" data-act="assigncodes">Asignarles un código interno</button></div>`:''}
+  <div class="tw" style="max-height:45vh;overflow:auto"><table style="min-width:0"><thead><tr><th></th><th>Producto</th><th class="r">Copias</th></tr></thead><tbody>
+  ${all.filter(p=>p.barcode).map(p=>`<tr><td style="width:34px"><input type="checkbox" data-lb="${esc(p.id)}" ${/^FER/i.test(p.barcode)?'checked':''} aria-label="Incluir ${esc(p.name)}"></td><td>${esc(p.name)}<div class="small muted">${esc(p.barcode)}</div></td><td class="r"><input type="number" min="1" max="60" value="1" data-lbn="${esc(p.id)}" style="width:64px;text-align:right"></td></tr>`).join('')||'<tr><td colspan="3" class="empty">Aún no hay productos con código.</td></tr>'}
+  </tbody></table></div>
+  <div class="actions"><button class="btn sec" data-act="mclose">Cerrar</button><button class="btn sec" data-act="labelsshare">Compartir PDF</button><button class="btn" data-act="labelspdf">Descargar PDF</button></div>`);
+}
+async function assignCodes(){
+  const list=prods().filter(p=>!p.barcode).sort((a,b)=>a.name.localeCompare(b.name));
+  await safe(async()=>{
+    for(const p of list){ const code=nextInternalCode(); await S.db.doc('products/'+p.id).update({barcode:code}); p.barcode=code; }
+    toast('Códigos asignados'); render(); labelsModal();
+  });
+}
+async function makeLabels(share){
+  const items=[...document.querySelectorAll('#mb [data-lb]')].filter(c=>c.checked).map(c=>{ const p=S.products[c.dataset.lb]; const n=document.querySelector('#mb [data-lbn="'+c.dataset.lb+'"]'); return p?{name:p.name,code:p.barcode,price:unitPrice(p),copies:Math.max(1,Math.min(60,parseInt(n&&n.value,10)||1))}:null; }).filter(Boolean);
+  if(!items.length) return toast('Marca al menos un producto');
+  await safe(()=>downloadLabelsPdf(items,share));
 }
 
 /* ---------- Fotos ---------- */
@@ -423,7 +449,8 @@ function tabInventario(){
   const invSale=all.reduce((s,p)=>s+Math.max(0,num(p.stock))*num(p.price),0);
   const low=all.filter(p=>num(p.stock)<=minOf(p.id)).length;
   return `<div class="stack">
-  <div class="row"><h2 class="grow">Inventario</h2><button class="btn sec" data-act="invscan">📷 Escanear</button><button class="btn" data-act="pedit" data-id="">+ Nuevo producto</button></div>
+  <h2>Inventario</h2>
+  <div class="actions"><button class="btn sec" data-act="invscan">📷 Escanear código</button><button class="btn sec" data-act="invlabels">🏷️ Etiquetas</button><button class="btn" data-act="pedit" data-id="">+ Nuevo producto</button></div>
   <div class="kpis">${kpi('Productos',all.length)}${kpi('Valor del inventario (costo)',money(invCost),'accent')}${kpi('Valor a precio cliente',money(invSale),'good')}${kpi('Por surtir',low,low?'warn':'',low?'stock en el mínimo o menos':'todo en orden')}</div>
   <div class="row"><input type="search" id="iq" data-bind="iq" data-live="1" placeholder="Buscar por nombre, categoría, proveedor o código" value="${esc(fv('iq'))}" style="flex:1;min-width:200px" aria-label="Buscar">
     <select id="icat" data-bind="icat" data-redraw="1" style="width:auto" aria-label="Categoría"><option>Todas</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
@@ -457,7 +484,12 @@ function productModal(id){
       <input type="file" id="f_photo_gal" accept="image/*" data-photo="1" class="hidden">
       ${p&&p.photo?'<label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="f_nophoto" style="width:auto"> Quitar foto</label>':''}</div></div>
     <label class="f full">Nombre<input type="text" id="f_name" value="${esc(p?.name||'')}"></label>
-    <div class="full f">Código de barras (opcional)<div class="row" style="flex-wrap:nowrap"><input type="text" id="f_barcode" inputmode="numeric" value="${esc(p?.barcode||'')}" placeholder="Escanea o escribe el código" style="flex:1"><button type="button" class="btn sec" data-act="formscan">📷 Escanear</button></div></div>
+    <div class="full stack" style="gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)">
+      <div style="font-weight:600">Código de barras (opcional)</div>
+      <input type="text" id="f_barcode" value="${esc(p?.barcode||'')}" placeholder="Escanea o escribe el código" aria-label="Código de barras">
+      <div class="actions"><button type="button" class="btn sec" data-act="formscan">📷 Escanear</button><button type="button" class="btn sec" data-act="formgen">Generar código interno</button></div>
+      <div class="small muted">Si el producto no trae código o se le cae, genera uno interno e imprímelo en una etiqueta desde Inventario > Etiquetas.</div>
+    </div>
     <div class="f">Categoría
       <select id="f_catsel" data-catsel="1">${(()=>{const L=cats().length?cats():allCats(); const cur=p?.category||''; return `<option value="" ${cur?'':'selected'}>Elige una categoría…</option>`+L.map(c=>`<option value="${esc(c)}" ${c===cur?'selected':''}>${esc(c)}</option>`).join('')+`<option value="__new">+ Nueva categoría…</option>`;})()}</select>
       <input type="text" id="f_cat" class="hidden" placeholder="Nombre de la nueva categoría" style="margin-top:6px"></div>
@@ -776,6 +808,12 @@ document.addEventListener('click',e=>{
   const a=b.dataset.act, id=b.dataset.id, k=b.dataset.k;
   switch(a){
     case 'tab': S.tab=k; render(); window.scrollTo(0,0); break;
+    case 'listprice': { const l=S.saleCart[+b.dataset.i]; if(l){ l.price=num(l.list)||l.price; render(); } break; }
+    case 'formgen': { const f=$('#f_barcode'); if(f && !f.value.trim()){ f.value=nextInternalCode(); toast('Código interno generado: '+f.value); } else if(f){ toast('Ya tiene un código. Bórralo para generar uno nuevo.'); } break; }
+    case 'invlabels': labelsModal(); break;
+    case 'assigncodes': assignCodes(); break;
+    case 'labelspdf': makeLabels(false); break;
+    case 'labelsshare': makeLabels(true); break;
     case 'salescan': startScan(addToSaleByCode,{continuous:true}); break;
     case 'invscan': startScan(inventoryScan); break;
     case 'formscan': startScan(code=>{ const f=$('#f_barcode'); if(f) f.value=code; const dup=byBarcode(code); const cur=$('#mb [data-act=psave]'); if(dup && (!cur || dup.id!==cur.dataset.id)) toast('Ojo: ese código ya es de '+dup.name); }); break;
@@ -801,7 +839,7 @@ document.addEventListener('click',e=>{
     /* ventas */
     case 'dayshift': S.saleDay=addDays(S.saleDay,+b.dataset.n); render(); break;
     case 'daytoday': S.saleDay=dayKey(); render(); break;
-    case 'saleadd': { const p=S.products[id]; const ex=S.saleCart.find(l=>l.pid===id); if(ex) ex.qty=num(ex.qty)+1; else S.saleCart.push({pid:id,name:p.name,qty:1,price:unitPrice(p),cost:cost(id)}); S.form.sq=''; render(); break; }
+    case 'saleadd': { const p=S.products[id]; const ex=S.saleCart.find(l=>l.pid===id); if(ex) ex.qty=num(ex.qty)+1; else S.saleCart.push({pid:id,name:p.name,qty:1,price:unitPrice(p),list:unitPrice(p),cost:cost(id)}); S.form.sq=''; render(); break; }
     case 'saledel': S.saleCart.splice(+b.dataset.i,1); render(); break;
     case 'salecancel': S.saleCart=[]; render(); break;
     case 'salesave': saveSale(); break;

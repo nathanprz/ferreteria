@@ -147,3 +147,36 @@ function loadPdfImages(list){
   });
   return Promise.all(list.filter(p => p.active !== false && (+p.stock||0) > 0).map(one)).then(() => out);
 }
+
+/* ---------- Etiquetas con código de barras (Code 128, dibujadas como vectores) ---------- */
+function code128Bits(text){ const o={}; JsBarcode(o, String(text), { format: 'CODE128' }); return o.encodings.map(e => e.data).join(''); }
+function buildLabelsPdf(items, lib){
+  const { jsPDF } = lib || window.jspdf;
+  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+  const W = 612, H = 792, cols = 3, rows = 10, lw = 190, lh = 72, mx = (W - cols*lw)/2, my = (H - rows*lh)/2;
+  const labels = []; items.forEach(it => { for (let i = 0; i < (it.copies||1); i++) labels.push(it); });
+  labels.forEach((it, i) => {
+    const pos = i % (cols*rows); if (i > 0 && pos === 0) doc.addPage();
+    const c = pos % cols, r = Math.floor(pos / cols), x = mx + c*lw, y = my + r*lh;
+    doc.setDrawColor(200); doc.setLineWidth(0.4); doc.setLineDashPattern([2,2],0); doc.rect(x+2, y+2, lw-4, lh-4); doc.setLineDashPattern([],0);
+    doc.setTextColor(20); doc.setFont('helvetica','bold'); doc.setFontSize(8);
+    const lines = doc.splitTextToSize(pdfTxt(it.name), lw-66).slice(0,2);
+    doc.text(lines, x+9, y+14);
+    if (it.price) { doc.setFontSize(10); doc.text(pdfMoney(it.price), x+lw-9, y+15, { align: 'right' }); }
+    const bits = code128Bits(it.code), bw = lw-30, mod = bw/bits.length, bx = x+15, by = y + (lines.length > 1 ? 30 : 24), bh = 26;
+    doc.setFillColor(0,0,0);
+    for (let k = 0; k < bits.length;) { if (bits[k] === '1') { let n = k; while (n < bits.length && bits[n] === '1') n++; doc.rect(bx + k*mod, by, (n-k)*mod, bh, 'F'); k = n; } else k++; }
+    doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.text(String(it.code), x+lw/2, by+bh+9, { align: 'center' });
+  });
+  return doc;
+}
+async function downloadLabelsPdf(items, share){
+  const doc = buildLabelsPdf(items);
+  if (share) {
+    try {
+      const file = new File([doc.output('blob')], 'etiquetas.pdf', { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Etiquetas' }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  doc.save('etiquetas.pdf');
+}
