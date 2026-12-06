@@ -351,7 +351,7 @@ function ensureScanner(){
   let d=$('#scanner'); if(d) return d;
   d=document.createElement('div'); d.id='scanner'; d.className='modal hidden'; d.style.zIndex=80;
   d.innerHTML=`<div class="sheet"><div class="mh"><h3 id="scan_title">Escanear código de barras</h3><span class="scan-badge hidden" id="scan_badge"></span><button class="x" data-act="scanclose" aria-label="Cerrar">✕</button></div>
-    <div class="scanbox" id="scan_box"><video id="scan_v" playsinline muted autoplay></video><div class="scanline"></div><div class="scanfb" id="scan_fb" role="status" aria-live="assertive"></div></div>
+    <div class="scanbox" id="scan_box"><video id="scan_v" playsinline muted autoplay></video><div class="scanline"></div></div>
     <div class="small muted" id="scan_msg">${SCAN_MSG}</div>
     <div class="row"><input type="text" id="scan_manual" placeholder="O escribe el código" inputmode="numeric" style="flex:1;min-width:150px"><button class="btn sm" data-act="scanmanual">Usar</button></div>
     <div class="scanlist" id="scan_list"></div>
@@ -373,20 +373,31 @@ function drawScanList(flashPid){
   const b=$('#scan_badge'); b.textContent=qtyf(n); b.classList.toggle('hidden',!n);
   if(flashPid) el.scrollTop=0;
 }
-/* Retroalimentación grande sobre la cámara: verde = agregado, rojo = código desconocido */
-function scanFeedback(r){
-  const fb=$('#scan_fb'), box=$('#scan_box'), msg=$('#scan_msg'); if(!fb) return;
-  if(r.ok){ beep(1046,110); buzz(50);
-    fb.innerHTML=`${thumbOf(r.p,'sm')}<div class="fb-t"><b>${esc(r.p.name)}</b><span>Agregado · ${r.qty>1?'ahora lleva '+qtyf(r.qty):'1 pieza'}</span></div><i class="fb-i">✓</i>`;
-    if(msg) msg.textContent='✓ Listo. Escanea el siguiente producto.';
-  } else { beep(220,160,2); buzz([90,60,90]);
-    fb.innerHTML=`<i class="fb-i">✕</i><div class="fb-t"><b>Código no registrado</b><span class="num">${esc(r.code)} · dalo de alta en Inventario</span></div>`;
-    if(msg) msg.textContent='Ese código no está en tu inventario.';
+/* Aviso grande en el centro de la pantalla: "¡Agregado a la venta!" con la foto del producto.
+   Sale al escanear con cámara, con lector USB o al tocar Agregar. */
+function addPop(r){
+  let d=$('#addpop'); if(!d){ d=document.createElement('div'); d.id='addpop'; d.setAttribute('role','status'); d.setAttribute('aria-live','assertive'); document.body.appendChild(d); }
+  if(r.ok){
+    const p=r.p, l=S.saleCart.find(x=>x.pid===p.id), tot=S.saleCart.reduce((s,x)=>s+num(x.price)*num(x.qty),0);
+    d.innerHTML=`<div class="ap ok"><div class="ap-img">${p.photo?`<img src="${esc(p.photo)}" alt="">`:`<span>${icon(p.category)}</span>`}<i class="ap-chk">✓</i>${r.qty>1?`<b class="ap-n">×${qtyf(r.qty)}</b>`:''}</div>
+      <div class="ap-h">¡Agregado a la venta!</div><div class="ap-name">${esc(p.name)}</div>
+      <div class="ap-sub num">${money(l?l.price:unitPrice(p))}${r.qty>1?` · llevas ${qtyf(r.qty)}`:''}</div>
+      <div class="ap-tot num">Total de la venta: <b>${money(tot)}</b></div></div>`;
+  } else {
+    d.innerHTML=`<div class="ap err"><div class="ap-img"><span>❓</span><i class="ap-chk">✕</i></div>
+      <div class="ap-h">Código no registrado</div><div class="ap-name num">${esc(r.code)}</div><div class="ap-sub">Dalo de alta en Inventario para poder venderlo.</div></div>`;
   }
-  const k=r.ok?'ok':'err';
-  fb.className='scanfb'; box.classList.remove('ok','err'); void fb.offsetWidth;
-  fb.className='scanfb show '+k; box.classList.add(k);
-  clearTimeout(scanFeedback.t); scanFeedback.t=setTimeout(()=>{ fb.className='scanfb'; box.classList.remove('ok','err'); },1500);
+  d.className=''; void d.offsetWidth; d.className='show';
+  clearTimeout(addPop.t); addPop.t=setTimeout(()=>{ d.className='hide'; },r.ok?1600:2400);
+}
+/* Escáner: marco verde/rojo, sonido, vibración y el aviso grande */
+function scanFeedback(r){
+  const box=$('#scan_box'), msg=$('#scan_msg');
+  if(r.ok){ beep(1046,110); buzz(50); if(msg) msg.textContent='✓ Listo. Escanea el siguiente producto.'; }
+  else { beep(220,160,2); buzz([90,60,90]); if(msg) msg.textContent='Ese código no está en tu inventario.'; }
+  addPop(r);
+  if(box){ const k=r.ok?'ok':'err'; box.classList.remove('ok','err'); void box.offsetWidth; box.classList.add(k);
+    clearTimeout(scanFeedback.t); scanFeedback.t=setTimeout(()=>box.classList.remove('ok','err'),1500); }
   if(SCAN&&SCAN.sale) drawScanList(r.ok?r.p.id:null);
 }
 async function startScan(onCode, opts={}){
@@ -396,7 +407,7 @@ async function startScan(onCode, opts={}){
   const msg=$('#scan_msg'), v=$('#scan_v'); $('#scan_manual').value=''; msg.textContent=SCAN_MSG;
   d.querySelector('.sheet').classList.toggle('scan-sale',sale);
   $('#scan_title').textContent = sale ? 'Escanear venta' : 'Escanear código de barras';
-  $('#scan_fb').className='scanfb'; $('#scan_box').classList.remove('ok','err');
+  $('#scan_box').classList.remove('ok','err');
   $('#scan_done').textContent = sale ? 'Listo' : SCAN.continuous ? 'Terminar' : 'Cancelar';
   $('#scan_done').classList.toggle('sec',!sale);
   if(sale) drawScanList();
@@ -450,11 +461,12 @@ function addToSale(p){
 }
 function addToSaleByCode(code){
   const p=byBarcode(code);
-  if(!p){ if(!SCAN) toast('Código '+code+' no registrado'); return {ok:false,code}; }
+  if(!p){ if(!SCAN){ beep(220,160,2); addPop({ok:false,code}); } return {ok:false,code}; }
   const l=addToSale(p);
   S.form.sq=''; render();
-  if(!SCAN){ toast('✓ '+p.name+(num(l.qty)>1?' · lleva '+qtyf(l.qty):'')); }
-  return {ok:true,p,qty:num(l.qty),code};
+  const r={ok:true,p,qty:num(l.qty),code};
+  if(!SCAN){ beep(1046,110); buzz(50); addPop(r); }
+  return r;
 }
 function inventoryScan(code){
   const p=byBarcode(code);
@@ -910,7 +922,7 @@ document.addEventListener('click',e=>{
     /* ventas */
     case 'dayshift': S.saleDay=addDays(S.saleDay,+b.dataset.n); render(); break;
     case 'daytoday': S.saleDay=dayKey(); render(); break;
-    case 'saleadd': { const p=S.products[id]; if(p){ addToSale(p); S.form.sq=''; render(); } break; }
+    case 'saleadd': { const p=S.products[id]; if(p){ const l=addToSale(p); S.form.sq=''; render(); buzz(40); addPop({ok:true,p,qty:num(l.qty)}); } break; }
     case 'saledel': S.saleCart.splice(+b.dataset.i,1); render(); break;
     case 'salecancel': S.saleCart=[]; render(); break;
     case 'salesave': saveSale(); break;
