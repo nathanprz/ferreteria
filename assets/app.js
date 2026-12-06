@@ -530,6 +530,7 @@ function tabInventario(){
   const invCost=all.reduce((s,p)=>s+Math.max(0,num(p.stock))*cost(p.id),0);
   const invSale=all.reduce((s,p)=>s+Math.max(0,num(p.stock))*num(p.price),0);
   const low=all.filter(p=>num(p.stock)<=minOf(p.id)).length;
+  const ord=orderSet();
   return `<div class="stack">
   <h2>Inventario</h2>
   <div class="actions"><button class="btn sec" data-act="invscan">📷 Escanear código</button><button class="btn sec" data-act="invlabels">🏷️ Etiquetas</button><button class="btn" data-act="pedit" data-id="">+ Nuevo producto</button></div>
@@ -544,7 +545,7 @@ function tabInventario(){
     <td data-label="Stock" class="r num ${s<=0?'bad-t':''}">${qtyf(s)}${lowp?` <span class="pill ${s<=0?'bad':'warn'}">${s<=0?'agotado':'bajo'}</span>`:''}</td>
     <td data-label="Costo proveedor" class="r num">${money(c)}</td><td data-label="Precio cliente" class="r num">${money(p.price)}</td>
     <td data-label="Margen" class="r num ${marginPct(num(p.price),c)<15?'bad-t':''}">${marginPct(num(p.price),c)}%</td>
-    <td class="r c-full c-act"><button class="btn sec sm" data-act="entry" data-id="${esc(p.id)}">+ Entrada</button> <button class="btn sec sm" data-act="pedit" data-id="${esc(p.id)}">Editar</button></td></tr>`;}).join('')}
+    <td class="r c-full c-act">${ord.has(p.id)?`<span class="pill">en pedido</span> `:`<button class="btn sec sm" data-act="orderone" data-id="${esc(p.id)}">🛒 Pedir</button> `}<button class="btn sec sm" data-act="entry" data-id="${esc(p.id)}">+ Entrada</button> <button class="btn sec sm" data-act="pedit" data-id="${esc(p.id)}">Editar</button></td></tr>`;}).join('')}
   </tbody></table></div>`}
   </div>`;
 }
@@ -701,13 +702,13 @@ function tabPedido(){
   const grand=L.filter(l=>l.on).reduce((s,l)=>s+l.qty*l.cost,0);
   return `<div class="stack">
   <div class="row"><h2 class="grow">Pedido a proveedores</h2><button class="btn sec" data-act="supmgr">Proveedores</button><button class="btn" data-act="extra">+ Agregar producto a la lista</button></div>
-  <div class="small muted">Aquí aparecen los productos que llegaron a su stock mínimo (cantidad sugerida según tus ventas) y los que agregues a mano. Edita la cantidad o desmarca lo que no quieras pedir.</div>
+  <div class="small muted">Aquí aparecen los productos que llegaron a su stock mínimo (cantidad sugerida según tus ventas) y los que agregues a mano. Edita la cantidad o desmarca lo que no quieras pedir. Cuando te llegue, toca <b>📦 Llegó el pedido</b> y se suma solo a tu inventario.</div>
   ${L.length?`<div class="kpis">${kpi('Artículos a pedir',L.filter(l=>l.on).length)}${kpi('Inversión estimada',money(grand),'accent','al costo registrado')}</div>`:''}
   ${!L.length?`<div class="card empty">No hay nada por pedir. Los productos aparecerán aquí cuando lleguen a su stock mínimo. También puedes agregar uno manualmente.</div>`:
   names.map(n=>{const g=groups[n],on=g.filter(l=>l.on);const phone=digits((sup[n]||{}).phone);
     const text=orderText(n,on);
     return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>${esc(n)}</h3>
-      <div class="row"><button class="btn sec sm" data-act="ordcopy" data-s="${esc(n)}">Copiar pedido</button>
+      <div class="row"><button class="btn sec sm" data-act="ordcopy" data-s="${esc(n)}">Copiar pedido</button>${on.length?`<button class="btn sm" data-act="rcv" data-s="${esc(n)}">📦 Llegó el pedido</button>`:''}
       ${phone?`<a class="btn wa sm" target="_blank" rel="noopener" href="https://wa.me/${phone}?text=${encodeURIComponent(text)}">Enviar por WhatsApp</a>`:`<a class="btn wa sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Enviar por WhatsApp</a>`}</div></div>
       <div class="tw" style="border:0;border-radius:0"><table class="rt" style="min-width:0"><tbody>${g.map(l=>`<tr>
       <td class="c-chk">${l.auto?`<input type="checkbox" data-ord="on" data-id="${esc(l.pid)}" ${l.on?'checked':''} aria-label="Incluir ${esc(l.name)}">`:''}</td>
@@ -717,21 +718,83 @@ function tabPedido(){
       <td class="r c-x">${l.auto?'':`<button class="btn sec sm" data-act="extradel" data-id="${esc(l.id)}" aria-label="Quitar">✕</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;}).join('')}
   </div>`;
 }
-function extraModal(){
-  openModal('Agregar a la lista de pedido', `<datalist id="dl_p">${prods().map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist>
-  <div class="form"><label class="f full">Producto (elige uno de tu inventario o escribe uno nuevo)<input type="text" id="x_name" list="dl_p"></label>
-  <label class="f">Cantidad<input type="number" step="any" min="0" id="x_qty" value="1"></label>
-  <label class="f">Proveedor<input type="text" id="x_sup" list="dl_sup2"></label>
-  <datalist id="dl_sup2">${suppliers().map(s=>`<option value="${esc(s.name)}">`).join('')}</datalist></div>
-  <div class="row" style="justify-content:flex-end"><button class="btn sec" data-act="mclose">Cancelar</button><button class="btn" data-act="extrasave">Agregar</button></div>`);
+/* Agregar a la lista de pedido: buscador visible con foto (el <datalist> no se ve en muchos celulares) */
+let XSEL=null;
+const orderSet = () => new Set(orderLines().filter(l=>l.on&&l.pid).map(l=>l.pid));
+function inOrder(pid){ return orderSet().has(pid); }
+function suggestQty(pid){ const p=S.products[pid]; if(!p) return 1; const m=minOf(pid), avg=avgDaily(30)[pid]||0; return Math.max(1,Math.ceil(Math.max(m*2,Math.ceil(avg*14),1)-Math.max(0,num(p.stock)))); }
+function extraModal(pid){
+  XSEL=null;
+  openModal('Agregar a la lista de pedido', `<div id="xpick"></div>`);
+  if(pid && S.products[pid]) xSelect(pid); else drawXSearch('');
+}
+function drawXSearch(q){
+  const el=$('#xpick'); if(!el) return; XSEL=null;
+  el.innerHTML=`<label class="f">Busca el producto de tu inventario<input type="search" id="x_q" value="${esc(q)}" placeholder="Nombre, categoría, proveedor o código" autocomplete="off"></label>
+    <div class="xres" id="x_res"></div>`;
+  drawXRes(); const i=$('#x_q'); i.focus(); try{ i.setSelectionRange(q.length,q.length); }catch(_){}
+}
+function drawXRes(){
+  const el=$('#x_res'); if(!el) return; const raw=($('#x_q')||{}).value||'', q=norm(raw.trim());
+  const ord=orderSet();
+  const list=prods().filter(p=>!q||norm(p.name+' '+p.category+' '+supOf(p.id)+' '+(p.barcode||'')).includes(q))
+    .sort((a,b)=>{ const la=num(a.stock)<=minOf(a.id), lb=num(b.stock)<=minOf(b.id); return la!==lb?(la?-1:1):a.name.localeCompare(b.name); }).slice(0,40);
+  el.innerHTML = list.map(p=>{ const s=num(p.stock), low=s<=minOf(p.id);
+    return `<button type="button" class="xr" data-act="xpick" data-id="${esc(p.id)}">${thumbOf(p,'sm')}<span class="xr-m"><b>${esc(p.name)}</b><span class="small muted">${esc(supOf(p.id)||'Sin proveedor')} · stock ${qtyf(s)}${low?` <span class="pill ${s<=0?'bad':'warn'}">${s<=0?'agotado':'bajo'}</span>`:''}${ord.has(p.id)?' <span class="pill">ya en pedido</span>':''}</span></span><span class="xr-go">›</span></button>`; }).join('')
+    || `<div class="muted small" style="padding:10px 2px">No está en tu inventario.</div>`;
+  if(raw.trim()) el.insertAdjacentHTML('beforeend',`<button type="button" class="xr xr-new" data-act="xnew">＋<span class="xr-m"><b>Pedir “${esc(raw.trim())}”</b><span class="small muted">Producto nuevo, todavía no está en inventario</span></span></button>`);
+}
+function supField(cur){
+  const sups=suppliers().map(x=>x.name); const has=!cur||sups.includes(cur);
+  return `<label class="f">Proveedor<select id="x_sup" data-xsup="1"><option value="">Sin proveedor</option>${sups.map(n=>`<option ${n===cur?'selected':''}>${esc(n)}</option>`).join('')}${!has?`<option selected>${esc(cur)}</option>`:''}<option value="__new">+ Otro proveedor…</option></select></label>
+    <label class="f hidden" id="x_supn_w">Nombre del proveedor<input type="text" id="x_supn"></label>`;
+}
+function xSelect(pid){
+  const p=S.products[pid], el=$('#xpick'); if(!p||!el) return;
+  XSEL={pid,name:p.name};
+  el.innerHTML=`<div class="xsel">${thumbOf(p)}<div class="grow"><b>${esc(p.name)}</b><div class="small muted">Stock ${qtyf(num(p.stock))} · mínimo ${qtyf(minOf(pid))} · costo ${money(cost(pid))}</div>${inOrder(pid)?'<div class="small" style="color:var(--warn)">Ya está en la lista de pedido; esto se suma aparte.</div>':''}</div><button type="button" class="btn sec sm" data-act="xchange">Cambiar</button></div>
+    <div class="form" style="margin-top:12px"><label class="f">Cantidad a pedir<input type="number" step="any" min="0" inputmode="decimal" id="x_qty" value="${suggestQty(pid)}"></label>${supField(supOf(pid))}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-act="mclose">Cancelar</button><button class="btn" data-act="extrasave">Agregar al pedido</button></div>`;
+}
+function xNew(name){
+  const el=$('#xpick'); if(!el) return; XSEL={pid:'',name};
+  el.innerHTML=`<div class="xsel"><div class="thumb sm"><span>🆕</span></div><div class="grow"><b>${esc(name)}</b><div class="small muted">Producto nuevo. Cuando llegue, la app te ofrecerá darlo de alta.</div></div><button type="button" class="btn sec sm" data-act="xchange">Cambiar</button></div>
+    <div class="form" style="margin-top:12px"><label class="f">Cantidad a pedir<input type="number" step="any" min="0" inputmode="decimal" id="x_qty" value="1"></label>${supField('')}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-act="mclose">Cancelar</button><button class="btn" data-act="extrasave">Agregar al pedido</button></div>`;
 }
 async function saveExtra(){
-  const name=$('#x_name').value.trim(); if(!name) return toast('Escribe o elige un producto');
-  const qty=num($('#x_qty').value)||1, sup=$('#x_sup').value.trim();
-  const p=prods().find(p=>norm(p.name)===norm(name));
-  const id=rid();
-  const x={name:p?p.name:name,qty,supplier:sup||(p?supOf(p.id):''),pid:p?p.id:''};
-  await safe(async()=>{ await S.db.doc(PRIV+'/extras/'+id).set(x); S.extras[id]={id,...x}; closeModal(); render(); });
+  if(!XSEL) return toast('Elige un producto de la lista');
+  const qty=num($('#x_qty').value); if(qty<=0) return toast('Escribe la cantidad');
+  let sup=$('#x_sup').value; if(sup==='__new') sup=$('#x_supn').value.trim();
+  const id=rid(), x={name:XSEL.name,qty,supplier:sup,pid:XSEL.pid||''};
+  await safe(async()=>{ await S.db.doc(PRIV+'/extras/'+id).set(x); S.extras[id]={id,...x}; closeModal(); toast('✓ '+x.name+' agregado al pedido'+(sup?' de '+sup:'')); render(); });
+}
+/* Llegó el pedido: suma al inventario lo que llegó y lo quita de la lista */
+function receiveModal(sup){
+  const g=orderLines().filter(l=>l.supplier===sup && l.on); if(!g.length) return toast('No hay productos marcados para este proveedor');
+  openModal('Llegó el pedido · '+sup, `<p class="small muted">Revisa lo que llegó. Corrige la cantidad si llegó menos, o desmarca lo que no llegó. Al confirmar se suma al stock y se quita de la lista.</p>
+  <div class="stack" id="rcv" style="gap:0">${g.map(l=>{const p=l.pid?S.products[l.pid]:null;return `<div class="rcv" data-key="${esc(l.key)}">
+    <input type="checkbox" checked aria-label="Llegó ${esc(l.name)}">${thumbOf(p||{category:''},'sm')}
+    <div class="grow"><b>${esc(l.name)}</b><div class="small muted">${p?`Stock ahora ${qtyf(num(p.stock))}`:'<span style="color:var(--warn)">No está en inventario: se quitará de la lista y te recordaremos darlo de alta</span>'}</div></div>
+    <label class="f rcv-q">Llegaron<input type="number" step="any" min="0" inputmode="decimal" value="${esc(l.qty)}" ${p?'':'disabled'}></label></div>`;}).join('')}</div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-act="mclose">Cancelar</button><button class="btn" data-act="rcvsave" data-s="${esc(sup)}">📦 Sumar al inventario</button></div>`);
+}
+async function saveReceive(sup){
+  const g=Object.fromEntries(orderLines().filter(l=>l.supplier===sup && l.on).map(l=>[l.key,l]));
+  const rows=[...document.querySelectorAll('#rcv .rcv')].map(r=>({l:g[r.dataset.key],on:r.querySelector('input[type=checkbox]').checked,q:num(r.querySelector('input[type=number]').value)})).filter(x=>x.l&&x.on);
+  if(!rows.length) return toast('Marca al menos un producto que haya llegado');
+  let n=0; const newOnes=[];
+  await safe(async()=>{
+    for(const {l,q} of rows){
+      const p=l.pid?S.products[l.pid]:null;
+      if(p && q>0){ const ns=num(p.stock)+q; await S.db.doc('products/'+p.id).update({stock:ns}); p.stock=ns; n++; }
+      if(!p) newOnes.push(l.name);
+      if(!l.auto){ await S.db.doc(PRIV+'/extras/'+l.id).delete(); delete S.extras[l.id]; }
+      else delete S.orderSel[l.pid];
+    }
+    closeModal(); render();
+    toast(`📦 Stock actualizado: ${n} producto${n===1?'':'s'}`+(newOnes.length?`. Da de alta en Inventario: ${newOnes.join(', ')}`:''));
+  });
 }
 function supModal(){
   const L=suppliers();
@@ -936,6 +999,12 @@ document.addEventListener('click',e=>{
     case 'seed': seed(); break;
     /* pedido */
     case 'extra': extraModal(); break;
+    case 'orderone': extraModal(id); break;
+    case 'xpick': xSelect(id); break;
+    case 'xnew': xNew((($('#x_q')||{}).value||'').trim()); break;
+    case 'xchange': drawXSearch(XSEL&&!XSEL.pid?XSEL.name:''); break;
+    case 'rcv': receiveModal(b.dataset.s); break;
+    case 'rcvsave': saveReceive(b.dataset.s); break;
     case 'extrasave': saveExtra(); break;
     case 'extradel': safe(async()=>{ await S.db.doc(PRIV+'/extras/'+id).delete(); delete S.extras[id]; render(); }); break;
     case 'supmgr': supModal(); break;
@@ -957,11 +1026,13 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.dataset.bind){ S.form[t.dataset.bind]=t.value; if(t.dataset.live) schedule(); if(S.cartOpen && ['cname','caddr','cnotes'].includes(t.dataset.bind)){ const a=$('#wa-send'); if(a) a.href=waHref(); } }
   if(t.dataset.sl){ const l=S.saleCart[+t.dataset.i]; if(l) l[t.dataset.sl]=t.value; }
+  if(t.id==='x_q') drawXRes();
   if(t.dataset.ord==='qty'){ (S.orderSel[t.dataset.id]||(S.orderSel[t.dataset.id]={on:true})).qty=num(t.value); }
 });
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.photo) showPhotoPreview(t);
+  if(t.dataset.xsup){ const w=$('#x_supn_w'); if(w){ w.classList.toggle('hidden',t.value!=='__new'); if(t.value==='__new') $('#x_supn').focus(); } }
   if(t.dataset.catsel){ const inp=$('#f_cat'); if(inp){ inp.classList.toggle('hidden', t.value!=='__new'); if(t.value==='__new') inp.focus(); } }
   if(t.dataset.chg==='saleday'){ if(t.value){ S.saleDay=t.value; render(); } }
   if(t.dataset.sl) render();

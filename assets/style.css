@@ -280,3 +280,21 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 @keyframes apchk{0%{transform:scale(0) rotate(-90deg)}100%{transform:scale(1) rotate(0)}}
 @keyframes apimg{0%{transform:scale(.8)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
 @keyframes apout{0%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-40px) scale(.9);visibility:hidden}}
+
+/* ===== Pedido: buscador visible y recepción ===== */
+.xres{display:flex;flex-direction:column;margin-top:10px;max-height:52vh;overflow-y:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.xr{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:9px 10px;min-height:60px}
+.xr:last-child{border-bottom:0}
+.xr:hover,.xr:active{background:var(--soft)}
+.xr-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.xr-m b{line-height:1.2}
+.xr-go{font-size:24px;color:var(--muted)}
+.xr-new{color:var(--accent);font-size:24px;font-weight:700}
+.xr-new .xr-m b{color:var(--ink);font-size:16px}
+.xr-new .xr-m{font-weight:400}
+.xsel{display:flex;align-items:center;gap:12px;padding:10px;border:2px solid var(--accent);border-radius:12px;background:var(--card)}
+.xsel .thumb{width:64px;height:64px}
+.rcv{display:grid;grid-template-columns:auto 44px 1fr 96px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.rcv input[type=checkbox]{width:22px;height:22px}
+.rcv-q input{text-align:right}
+@media (max-width:480px){.rcv{grid-template-columns:auto 44px 1fr}.rcv-q{grid-column:3;max-width:150px}}

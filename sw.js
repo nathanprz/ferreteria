@@ -1,5 +1,5 @@
 /* Service worker: la app abre aunque no haya señal (sin datos nuevos). Los datos viven en Supabase. */
-const CACHE = 'ferreteria-v10';
+const CACHE = 'ferreteria-v11';
 const SHELL = ['./','./admin/','./config.js','./assets/style.css','./assets/app.js','./assets/store.js','./assets/pdf.js',
   './assets/vendor/supabase.js','./assets/vendor/jspdf.umd.min.js','./assets/vendor/jspdf.plugin.autotable.min.js','./assets/vendor/zxing.min.js','./assets/vendor/jsbarcode.code128.min.js',
   './icons/icon-192.png','./icons/icon-512.png','./icons/icon.svg'];
