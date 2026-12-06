@@ -282,7 +282,7 @@ function tabVentas(){
     <input type="search" id="sq" data-bind="sq" data-live="1" placeholder="Buscar producto o escribir/escanear código…" value="${esc(fv('sq'))}" aria-label="Buscar producto vendido">
     ${q?(results.length?`<div style="margin-top:8px">${results.map(p=>`<div class="line">${thumbOf(p,"sm")}<div class="grow"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.category||'')} · stock ${qtyf(num(p.stock))}</span></div><span class="num">${money(unitPrice(p))}</span><button class="btn sm" data-act="saleadd" data-id="${esc(p.id)}">Agregar</button></div>`).join('')}</div>`:'<div class="muted small" style="margin-top:8px">Sin coincidencias. Da de alta el producto en Inventario.</div>'):''}
     ${S.saleCart.length?`<div class="slist" style="margin-top:12px">
-      ${S.saleCart.map((l,i)=>{const pp=S.products[l.pid],lp=num(l.list)||num(l.price),pr=num(l.price),off=lp-pr;return `<div class="sl">
+      ${S.saleCart.map((l,i)=>{const pp=S.products[l.pid],lp=num(l.list)||num(l.price),pr=num(l.price),off=lp-pr,fl=S.saleFlash&&S.saleFlash.pid===l.pid&&Date.now()-S.saleFlash.at<1500;return `<div class="sl${fl?' flash':''}">
         ${thumbOf(pp||{category:''})}
         <div class="sl-main"><div class="sl-name">${esc(l.name)}${pp&&num(l.qty)>num(pp.stock)?' <span class="pill warn">excede stock</span>':''}</div>
           <div class="small muted">Precio lista ${money(lp)}</div>
@@ -339,30 +339,84 @@ const normCode = c => String(c||'').trim().toUpperCase().replace(/^0+/,'');
 function nextInternalCode(){ let m=0; prods().forEach(p=>{ const x=/^FER(\d+)$/i.exec(String(p.barcode||'').trim()); if(x) m=Math.max(m,parseInt(x[1],10)); }); return 'FER'+String(m+1).padStart(6,'0'); }
 const byBarcode = code => { const n=normCode(code); return n ? prods().find(p=>p.barcode && normCode(p.barcode)===n) : null; };
 let SCAN=null;
-function beep(){ try{ const a=new (window.AudioContext||window.webkitAudioContext)(), o=a.createOscillator(), g=a.createGain(); o.frequency.value=880; g.gain.value=.08; o.connect(g); g.connect(a.destination); o.start(); setTimeout(()=>{o.stop();a.close();},120); }catch(_){} }
+/* Anti-duplicados del escáner: un código que sigue frente a la cámara no se vuelve a sumar.
+   Para contarlo otra vez hay que retirarlo SCAN_GAP ms (o tocar +). SCAN_LOCK: pausa tras cada lectura. */
+const SCAN_GAP=2000, SCAN_LOCK=900, SCAN_MSG='Apunta la cámara al código. Cada producto se suma una vez.';
+let AC=null;
+function beep(freq=880, ms=120, times=1){ try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended') AC.resume();
+  for(let k=0;k<times;k++){ const o=AC.createOscillator(), g=AC.createGain(), t=AC.currentTime+k*(ms+70)/1000; o.frequency.value=freq; g.gain.value=.09; o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t+ms/1000); } }catch(_){} }
+const buzz = p => { try{ navigator.vibrate && navigator.vibrate(p); }catch(_){} };
 function loadScript(src){ return new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s); }); }
 function ensureScanner(){
   let d=$('#scanner'); if(d) return d;
   d=document.createElement('div'); d.id='scanner'; d.className='modal hidden'; d.style.zIndex=80;
-  d.innerHTML=`<div class="sheet"><div class="mh"><h3>Escanear código de barras</h3><button class="x" data-act="scanclose" aria-label="Cerrar">✕</button></div>
-    <div class="scanbox"><video id="scan_v" playsinline muted autoplay></video><div class="scanline"></div></div>
-    <div class="small muted" id="scan_msg">Apunta la cámara al código de barras.</div>
+  d.innerHTML=`<div class="sheet"><div class="mh"><h3 id="scan_title">Escanear código de barras</h3><span class="scan-badge hidden" id="scan_badge"></span><button class="x" data-act="scanclose" aria-label="Cerrar">✕</button></div>
+    <div class="scanbox" id="scan_box"><video id="scan_v" playsinline muted autoplay></video><div class="scanline"></div><div class="scanfb" id="scan_fb" role="status" aria-live="assertive"></div></div>
+    <div class="small muted" id="scan_msg">${SCAN_MSG}</div>
     <div class="row"><input type="text" id="scan_manual" placeholder="O escribe el código" inputmode="numeric" style="flex:1;min-width:150px"><button class="btn sm" data-act="scanmanual">Usar</button></div>
-    <button class="btn sec" data-act="scanclose" id="scan_done">Terminar</button></div>`;
+    <div class="scanlist" id="scan_list"></div>
+    <div class="scanfoot"><div class="scan-tot" id="scan_tot"><span class="small muted" id="scan_count"></span><b class="num" id="scan_total"></b></div><button class="btn" data-act="scanclose" id="scan_done">Terminar</button></div></div>`;
   document.body.appendChild(d); return d;
+}
+/* Lista en vivo dentro del escáner de ventas: lo último escaneado arriba, con − / + */
+function drawScanList(flashPid){
+  const el=$('#scan_list'); if(!el||!SCAN||!SCAN.sale) return;
+  const n=S.saleCart.reduce((s,l)=>s+num(l.qty),0), tot=S.saleCart.reduce((s,l)=>s+num(l.price)*num(l.qty),0);
+  el.innerHTML = S.saleCart.length ? S.saleCart.map((l,i)=>`<div class="scl${l.pid===flashPid?' flash':''}">
+      ${thumbOf(S.products[l.pid]||{category:''},'sm')}
+      <div class="scl-main"><div class="scl-n">${esc(l.name)}</div><div class="small muted num">${money(l.price)} c/u</div></div>
+      <div class="qstep"><button data-act="scandec" data-i="${i}" aria-label="Quitar uno">−</button><b class="num">${qtyf(num(l.qty))}</b><button data-act="scaninc" data-i="${i}" aria-label="Agregar uno">+</button></div>
+      <b class="num scl-t">${money(num(l.price)*num(l.qty))}</b></div>`).join('')
+    : '<div class="scl-empty">Escanea el primer producto.<br>Aparecerá aquí con su foto.</div>';
+  $('#scan_count').textContent = n ? `${qtyf(n)} artículo${n===1?'':'s'}` : 'Sin productos';
+  $('#scan_total').textContent = money(tot);
+  const b=$('#scan_badge'); b.textContent=qtyf(n); b.classList.toggle('hidden',!n);
+  if(flashPid) el.scrollTop=0;
+}
+/* Retroalimentación grande sobre la cámara: verde = agregado, rojo = código desconocido */
+function scanFeedback(r){
+  const fb=$('#scan_fb'), box=$('#scan_box'), msg=$('#scan_msg'); if(!fb) return;
+  if(r.ok){ beep(1046,110); buzz(50);
+    fb.innerHTML=`${thumbOf(r.p,'sm')}<div class="fb-t"><b>${esc(r.p.name)}</b><span>Agregado · ${r.qty>1?'ahora lleva '+qtyf(r.qty):'1 pieza'}</span></div><i class="fb-i">✓</i>`;
+    if(msg) msg.textContent='✓ Listo. Escanea el siguiente producto.';
+  } else { beep(220,160,2); buzz([90,60,90]);
+    fb.innerHTML=`<i class="fb-i">✕</i><div class="fb-t"><b>Código no registrado</b><span class="num">${esc(r.code)} · dalo de alta en Inventario</span></div>`;
+    if(msg) msg.textContent='Ese código no está en tu inventario.';
+  }
+  const k=r.ok?'ok':'err';
+  fb.className='scanfb'; box.classList.remove('ok','err'); void fb.offsetWidth;
+  fb.className='scanfb show '+k; box.classList.add(k);
+  clearTimeout(scanFeedback.t); scanFeedback.t=setTimeout(()=>{ fb.className='scanfb'; box.classList.remove('ok','err'); },1500);
+  if(SCAN&&SCAN.sale) drawScanList(r.ok?r.p.id:null);
 }
 async function startScan(onCode, opts={}){
   const d=ensureScanner(); d.classList.remove('hidden');
-  SCAN={onCode, continuous:!!opts.continuous, last:'', lastAt:0, stream:null, timer:null, reader:null, count:0};
-  const msg=$('#scan_msg'), v=$('#scan_v'); $('#scan_manual').value='';
-  $('#scan_done').textContent = SCAN.continuous ? 'Terminar' : 'Cancelar';
-  const handle = code => {
+  const sale=!!opts.sale;
+  SCAN={onCode, continuous:!!opts.continuous||sale, sale, last:'', lastSeen:0, lockUntil:0, stream:null, timer:null, reader:null, count:0};
+  const msg=$('#scan_msg'), v=$('#scan_v'); $('#scan_manual').value=''; msg.textContent=SCAN_MSG;
+  d.querySelector('.sheet').classList.toggle('scan-sale',sale);
+  $('#scan_title').textContent = sale ? 'Escanear venta' : 'Escanear código de barras';
+  $('#scan_fb').className='scanfb'; $('#scan_box').classList.remove('ok','err');
+  $('#scan_done').textContent = sale ? 'Listo' : SCAN.continuous ? 'Terminar' : 'Cancelar';
+  $('#scan_done').classList.toggle('sec',!sale);
+  if(sale) drawScanList();
+  const handle = (code, manual) => {
     code=String(code||'').trim(); if(!code||!SCAN) return;
-    const now=Date.now(); if(code===SCAN.last && now-SCAN.lastAt<1800) return;
-    SCAN.last=code; SCAN.lastAt=now; beep();
+    const now=Date.now();
+    if(!manual){
+      const held = code===SCAN.last && now-SCAN.lastSeen<SCAN_GAP; /* sigue frente a la cámara */
+      if(code===SCAN.last) SCAN.lastSeen=now;
+      if(held || now<SCAN.lockUntil){
+        if(held && SCAN.sale && now>=SCAN.lockUntil && msg) msg.textContent='Ya se sumó. ¿Llevas otro igual? Toca + o retira el producto y vuelve a escanear.';
+        return;
+      }
+    }
+    SCAN.last=code; SCAN.lastSeen=now; SCAN.lockUntil=now+SCAN_LOCK;
     const keep=SCAN.continuous, cb=SCAN.onCode; SCAN.count++;
-    if(!keep) stopScan();
-    const m=cb(code); if(keep && $('#scan_msg')) $('#scan_msg').textContent = m || ('Leído: '+code);
+    if(!keep){ beep(); stopScan(); cb(code); return; }
+    const r=cb(code);
+    if(r && typeof r==='object') scanFeedback(r);
+    else { beep(); if($('#scan_msg')) $('#scan_msg').textContent = r || ('Leído: '+code); }
   };
   SCAN.handle=handle;
   try{
@@ -385,13 +439,22 @@ function stopScan(){
   const v=$('#scan_v'); if(v){ try{ v.srcObject=null; }catch(_){} }
   SCAN=null; const d=$('#scanner'); if(d) d.classList.add('hidden');
 }
+/* Suma un producto a la venta. Lo último agregado queda arriba de la lista y se resalta. */
+function addToSale(p){
+  const i=S.saleCart.findIndex(l=>l.pid===p.id);
+  let l;
+  if(i>=0){ l=S.saleCart.splice(i,1)[0]; l.qty=num(l.qty)+1; }
+  else l={pid:p.id,name:p.name,qty:1,price:unitPrice(p),list:unitPrice(p),cost:cost(p.id)};
+  S.saleCart.unshift(l); S.saleFlash={pid:p.id,at:Date.now()};
+  return l;
+}
 function addToSaleByCode(code){
   const p=byBarcode(code);
-  if(!p){ toast('Código '+code+' no registrado'); return 'Código '+code+' no registrado'; }
-  const ex=S.saleCart.find(l=>l.pid===p.id);
-  if(ex) ex.qty=num(ex.qty)+1; else S.saleCart.push({pid:p.id,name:p.name,qty:1,price:unitPrice(p),list:unitPrice(p),cost:cost(p.id)});
+  if(!p){ if(!SCAN) toast('Código '+code+' no registrado'); return {ok:false,code}; }
+  const l=addToSale(p);
   S.form.sq=''; render();
-  return '✓ '+p.name+' (x'+qtyf(S.saleCart.find(l=>l.pid===p.id).qty)+')';
+  if(!SCAN){ toast('✓ '+p.name+(num(l.qty)>1?' · lleva '+qtyf(l.qty):'')); }
+  return {ok:true,p,qty:num(l.qty),code};
 }
 function inventoryScan(code){
   const p=byBarcode(code);
@@ -821,11 +884,12 @@ document.addEventListener('click',e=>{
     case 'assigncodes': assignCodes(); break;
     case 'labelspdf': makeLabels(false); break;
     case 'labelsshare': makeLabels(true); break;
-    case 'salescan': startScan(addToSaleByCode,{continuous:true}); break;
+    case 'salescan': startScan(addToSaleByCode,{sale:true}); break;
+    case 'scaninc': case 'scandec': { const l=S.saleCart[+b.dataset.i]; if(!l) break; l.qty=num(l.qty)+(a==='scaninc'?1:-1); if(num(l.qty)<=0) S.saleCart.splice(+b.dataset.i,1); if(a==='scaninc') buzz(20); drawScanList(); render(); break; }
     case 'invscan': startScan(inventoryScan); break;
     case 'formscan': startScan(code=>{ const f=$('#f_barcode'); if(f) f.value=code; const dup=byBarcode(code); const cur=$('#mb [data-act=psave]'); if(dup && (!cur || dup.id!==cur.dataset.id)) toast('Ojo: ese código ya es de '+dup.name); }); break;
-    case 'scanclose': { const n=SCAN?SCAN.count:0; stopScan(); render(); break; }
-    case 'scanmanual': { const v=$('#scan_manual').value.trim(); if(v && SCAN) SCAN.handle(v); break; }
+    case 'scanclose': { const wasSale=SCAN&&SCAN.sale; stopScan(); render(); if(wasSale&&S.saleCart.length){ const el=$('.slist'); if(el) el.scrollIntoView({block:'start',behavior:'smooth'}); } break; }
+    case 'scanmanual': { const f=$('#scan_manual'), v=f.value.trim(); if(v && SCAN){ SCAN.handle(v,true); f.value=''; } break; }
     case 'photocam': $('#f_photo_cam').click(); break;
     case 'photogal': $('#f_photo_gal').click(); break;
     case 'login': doLogin(); break;
@@ -846,7 +910,7 @@ document.addEventListener('click',e=>{
     /* ventas */
     case 'dayshift': S.saleDay=addDays(S.saleDay,+b.dataset.n); render(); break;
     case 'daytoday': S.saleDay=dayKey(); render(); break;
-    case 'saleadd': { const p=S.products[id]; const ex=S.saleCart.find(l=>l.pid===id); if(ex) ex.qty=num(ex.qty)+1; else S.saleCart.push({pid:id,name:p.name,qty:1,price:unitPrice(p),list:unitPrice(p),cost:cost(id)}); S.form.sq=''; render(); break; }
+    case 'saleadd': { const p=S.products[id]; if(p){ addToSale(p); S.form.sq=''; render(); } break; }
     case 'saledel': S.saleCart.splice(+b.dataset.i,1); render(); break;
     case 'salecancel': S.saleCart=[]; render(); break;
     case 'salesave': saveSale(); break;
@@ -896,7 +960,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter' && (e.target.id==='lg_pw'||e.target.id==='lg_email')) doLogin();
   if(e.key==='Enter' && e.target.id==='sq'){ const v=e.target.value.trim(); if(v && byBarcode(v)){ e.preventDefault(); addToSaleByCode(v); } }
-  if(e.key==='Enter' && e.target.id==='scan_manual'){ e.preventDefault(); const v=e.target.value.trim(); if(v&&SCAN){ SCAN.handle(v); e.target.value=''; } }
+  if(e.key==='Enter' && e.target.id==='scan_manual'){ e.preventDefault(); const v=e.target.value.trim(); if(v&&SCAN){ SCAN.handle(v,true); e.target.value=''; } }
 });
 window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); window.__installEvt=e; renderHdr(); });
 window.addEventListener('appinstalled',()=>{ window.__installEvt=null; renderHdr(); });
